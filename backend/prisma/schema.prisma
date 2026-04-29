@@ -1,0 +1,306 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// Multi-Tenant Core
+// ============================================
+
+model Tenant {
+  id        String   @id @default(uuid())
+  name      String
+  slug      String   @unique
+  email     String
+  phone     String?
+  plan      Plan     @default(BASIC)
+  status    TenantStatus @default(ACTIVE)
+  settings  Json     @default("{}")
+  maxAgents Int      @default(10)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users      User[]
+  leads      Lead[]
+  calls      Call[]
+  campaigns  Campaign[]
+  recordings Recording[]
+  contacts   Contact[]
+
+  @@map("tenants")
+}
+
+model User {
+  id           String   @id @default(uuid())
+  tenantId     String
+  email        String
+  passwordHash String
+  firstName    String
+  lastName     String
+  role         UserRole @default(AGENT)
+  status       UserStatus @default(ACTIVE)
+  extension    String?
+  avatar       String?
+  lastLoginAt  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  calls     Call[] @relation("AgentCalls")
+  campaigns CampaignAgent[]
+
+  @@unique([tenantId, email])
+  @@index([tenantId])
+  @@map("users")
+}
+
+// ============================================
+// CRM Module
+// ============================================
+
+model Lead {
+  id          String     @id @default(uuid())
+  tenantId    String
+  firstName   String
+  lastName    String
+  phone       String
+  email       String?
+  company     String?
+  source      LeadSource @default(MANUAL)
+  status      LeadStatus @default(NEW)
+  score       Int        @default(0)
+  notes       String?
+  customFields Json     @default("{}")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  calls  Call[]
+  contact Contact?
+
+  @@index([tenantId])
+  @@index([tenantId, status])
+  @@index([tenantId, phone])
+  @@map("leads")
+}
+
+model Contact {
+  id          String  @id @default(uuid())
+  tenantId    String
+  leadId      String  @unique
+  firstName   String
+  lastName    String
+  phone       String
+  email       String?
+  company     String?
+  address     String?
+  city        String?
+  country     String?
+  tags        String[]
+  customFields Json   @default("{}")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lead   Lead   @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("contacts")
+}
+
+// ============================================
+// Call Management
+// ============================================
+
+model Call {
+  id           String      @id @default(uuid())
+  tenantId     String
+  leadId       String?
+  agentId      String?
+  campaignId   String?
+  direction    CallDirection
+  status       CallStatus  @default(RINGING)
+  phoneNumber  String
+  duration     Int         @default(0)
+  waitTime     Int         @default(0)
+  disposition  String?
+  notes        String?
+  startedAt    DateTime    @default(now())
+  answeredAt   DateTime?
+  endedAt      DateTime?
+  createdAt    DateTime    @default(now())
+
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lead      Lead?      @relation(fields: [leadId], references: [id])
+  agent     User?      @relation("AgentCalls", fields: [agentId], references: [id])
+  campaign  Campaign?  @relation(fields: [campaignId], references: [id])
+  recording Recording?
+  aiAnalysis CallAIAnalysis?
+
+  @@index([tenantId])
+  @@index([tenantId, agentId])
+  @@index([tenantId, campaignId])
+  @@index([startedAt])
+  @@map("calls")
+}
+
+model Recording {
+  id            String  @id @default(uuid())
+  tenantId      String
+  callId        String  @unique
+  url           String
+  duration      Int     @default(0)
+  fileSize      Int     @default(0)
+  format        String  @default("wav")
+  transcription String?
+  summary       String?
+  qualityScore  Float?
+  createdAt     DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  call   Call   @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("recordings")
+}
+
+model CallAIAnalysis {
+  id              String @id @default(uuid())
+  callId          String @unique
+  sentiment       Float?
+  sentimentLabel  String?
+  keywords        String[]
+  topics          String[]
+  actionItems     String[]
+  complianceScore Float?
+  customerSatisfaction Float?
+  agentPerformance Float?
+  summary         String?
+  createdAt       DateTime @default(now())
+
+  call Call @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@map("call_ai_analyses")
+}
+
+// ============================================
+// Campaign Management
+// ============================================
+
+model Campaign {
+  id           String         @id @default(uuid())
+  tenantId     String
+  name         String
+  description  String?
+  type         CampaignType   @default(MANUAL)
+  status       CampaignStatus @default(DRAFT)
+  dialerConfig Json           @default("{}")
+  script       String?
+  startDate    DateTime?
+  endDate      DateTime?
+  maxConcurrent Int           @default(1)
+  callsPerAgent Int           @default(1)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  calls  Call[]
+  agents CampaignAgent[]
+
+  @@index([tenantId])
+  @@map("campaigns")
+}
+
+model CampaignAgent {
+  id         String @id @default(uuid())
+  campaignId String
+  agentId    String
+  assignedAt DateTime @default(now())
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  agent    User     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, agentId])
+  @@map("campaign_agents")
+}
+
+// ============================================
+// Enums
+// ============================================
+
+enum Plan {
+  BASIC
+  PRO
+  ENTERPRISE
+}
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  SUPERVISOR
+  AGENT
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum LeadSource {
+  CAMPAIGN
+  IMPORT
+  MANUAL
+  API
+  WEBSITE
+  REFERRAL
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  CONVERTED
+  LOST
+  DO_NOT_CALL
+}
+
+enum CallDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum CallStatus {
+  RINGING
+  IN_PROGRESS
+  COMPLETED
+  MISSED
+  VOICEMAIL
+  FAILED
+  TRANSFERRED
+}
+
+enum CampaignType {
+  MANUAL
+  PREVIEW
+  PROGRESSIVE
+  PREDICTIVE
+}
+
+enum CampaignStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  COMPLETED
+  ARCHIVED
+}

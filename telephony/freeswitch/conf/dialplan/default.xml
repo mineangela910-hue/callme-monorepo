@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<include>
+  <context name="default">
+    <!-- CallMe Internal Routing -->
+    
+    <!-- Agent-to-Agent Calls (extensions 1000-9999) -->
+    <extension name="agent_calls">
+      <condition field="destination_number" expression="^(\d{4})$">
+        <action application="set" data="ringback=${us-ring}"/>
+        <action application="set" data="transfer_ringback=${us-ring}"/>
+        <action application="set" data="call_timeout=30"/>
+        <action application="set" data="hangup_after_bridge=true"/>
+        <action application="set" data="continue_on_fail=true"/>
+        <action application="bridge" data="user/${destination_number}@${domain_name}"/>
+        <action application="answer"/>
+        <action application="voicemail" data="default ${domain_name} ${destination_number}"/>
+      </condition>
+    </extension>
+
+    <!-- Outbound Calls (PSTN via SIP Trunk) -->
+    <extension name="outbound_calls">
+      <condition field="destination_number" expression="^(\+?\d{10,15})$">
+        <action application="set" data="effective_caller_id_name=CallMe"/>
+        <action application="set" data="hangup_after_bridge=true"/>
+        <action application="set" data="call_timeout=60"/>
+        <!-- Record outbound calls -->
+        <action application="set" data="RECORD_STEREO=true"/>
+        <action application="set" data="media_bug_answer_req=true"/>
+        <action application="record_session" data="/var/lib/freeswitch/recordings/${strftime(%Y%m%d)}/${uuid}.wav"/>
+        <!-- Audio streaming for AI transcription -->
+        <action application="set" data="execute_on_answer=socket(127.0.0.1:8084 async full)"/>
+        <action application="bridge" data="sofia/gateway/callme_trunk/$1"/>
+      </condition>
+    </extension>
+
+    <!-- Inbound IVR -->
+    <extension name="inbound_ivr">
+      <condition field="destination_number" expression="^(9000)$">
+        <action application="answer"/>
+        <action application="sleep" data="1000"/>
+        <action application="playback" data="ivr/ivr-welcome.wav"/>
+        <action application="ivr" data="callme_main_ivr"/>
+      </condition>
+    </extension>
+
+    <!-- Conference Rooms -->
+    <extension name="conference">
+      <condition field="destination_number" expression="^(3\d{3})$">
+        <action application="answer"/>
+        <action application="conference" data="$1@default"/>
+      </condition>
+    </extension>
+
+    <!-- Supervisor Listen (spy) -->
+    <extension name="supervisor_spy">
+      <condition field="destination_number" expression="^88(\d{4})$">
+        <action application="answer"/>
+        <action application="eavesdrop" data="${hash(select/${domain_name}-spymap/$1)}"/>
+      </condition>
+    </extension>
+
+    <!-- Supervisor Whisper -->
+    <extension name="supervisor_whisper">
+      <condition field="destination_number" expression="^89(\d{4})$">
+        <action application="answer"/>
+        <action application="set" data="eavesdrop_indicate_peer=true"/>
+        <action application="set" data="eavesdrop_indicate_peer_wav=tone_stream://%(200,0,500)"/>
+        <action application="eavesdrop" data="${hash(select/${domain_name}-spymap/$1)}" />
+      </condition>
+    </extension>
+  </context>
+</include>

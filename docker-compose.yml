@@ -1,0 +1,122 @@
+version: '3.9'
+
+services:
+  # ============================================
+  # PostgreSQL Database
+  # ============================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: callme-postgres
+    environment:
+      POSTGRES_USER: callme
+      POSTGRES_PASSWORD: callme_dev
+      POSTGRES_DB: callme_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U callme -d callme_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ============================================
+  # Redis Cache & Pub/Sub
+  # ============================================
+  redis:
+    image: redis:7-alpine
+    container_name: callme-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ============================================
+  # Backend API (Node.js + TypeScript)
+  # ============================================
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: callme-backend
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      DATABASE_URL: postgresql://callme:callme_dev@postgres:5432/callme_dev
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: dev-jwt-secret-change-in-production
+      JWT_REFRESH_SECRET: dev-refresh-secret-change-in-production
+      FRONTEND_URL: http://localhost:5173
+      AI_SERVICE_URL: http://ai-service:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend/src:/app/src
+    restart: unless-stopped
+
+  # ============================================
+  # Frontend (React + Vite)
+  # ============================================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: callme-frontend
+    environment:
+      VITE_API_URL: http://localhost:3000
+      VITE_WS_URL: ws://localhost:3000
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+    volumes:
+      - ./frontend/src:/app/src
+    restart: unless-stopped
+
+  # ============================================
+  # AI Service (Python + FastAPI)
+  # ============================================
+  ai-service:
+    build:
+      context: ./ai
+      dockerfile: Dockerfile
+    container_name: callme-ai
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      WHISPER_MODEL: base
+      PORT: 8000
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  # ============================================
+  # FreeSWITCH Telephony Engine
+  # ============================================
+  freeswitch:
+    image: signalwire/freeswitch:latest
+    container_name: callme-freeswitch
+    ports:
+      - "5060:5060/udp"    # SIP UDP
+      - "5060:5060/tcp"    # SIP TCP
+      - "5080:5080/udp"    # SIP external
+      - "8021:8021/tcp"    # ESL
+      - "7443:7443/tcp"    # WebSocket (WSS)
+      - "16384-16484:16384-16484/udp"  # RTP
+    volumes:
+      - ./telephony/freeswitch/conf:/etc/freeswitch
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:

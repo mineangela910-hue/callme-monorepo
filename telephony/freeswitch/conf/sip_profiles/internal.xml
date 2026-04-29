@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<profile name="internal">
+  <settings>
+    <param name="sip-ip" value="$${local_ip_v4}"/>
+    <param name="sip-port" value="5060"/>
+    <param name="rtp-ip" value="$${local_ip_v4}"/>
+    
+    <!-- WebRTC Support -->
+    <param name="ws-binding" value=":5066"/>
+    <param name="wss-binding" value=":7443"/>
+    <param name="tls-cert-dir" value="/etc/freeswitch/tls/"/>
+    
+    <!-- WebRTC Codecs -->
+    <param name="inbound-codec-prefs" value="OPUS,PCMU,PCMA"/>
+    <param name="outbound-codec-prefs" value="OPUS,PCMU,PCMA"/>
+    
+    <!-- DTLS for WebRTC -->
+    <param name="enable-3pcc" value="proxy"/>
+    
+    <!-- NAT Traversal -->
+    <param name="ext-rtp-ip" value="auto-nat"/>
+    <param name="ext-sip-ip" value="auto-nat"/>
+    
+    <!-- Security -->
+    <param name="apply-inbound-acl" value="domains"/>
+    <param name="auth-calls" value="true"/>
+    
+    <!-- Recording -->
+    <param name="record-path" value="/var/lib/freeswitch/recordings"/>
+    <param name="record-template" value="${strftime(%Y%m%d)}/${caller_id_number}.${target_domain}.${strftime(%Y-%m-%d-%H-%M-%S)}.wav"/>
+  </settings>
+</profile>
