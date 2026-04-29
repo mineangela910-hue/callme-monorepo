@@ -1,6 +1,8 @@
 import React from 'react';
-import { Bell, Search, Wifi } from 'lucide-react';
+import { Search, Wifi } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
+import { useSocketStore } from '../../store/socketStore';
+import NotificationBell from '../shared/NotificationBell';
 
 interface HeaderProps {
   title: string;
@@ -30,16 +32,15 @@ export default function Header({ title, subtitle }: HeaderProps) {
           </div>
 
           {/* Connection Status */}
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-green-50 border border-green-200">
-            <Wifi size={12} className="text-green-500" />
-            <span className="text-xs font-medium text-green-700">Connecte</span>
+          <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full ${useSocketStore.getState().connected ? 'bg-green-50 border border-green-200' : 'bg-gray-50 border border-gray-200'}`}>
+            <Wifi size={12} className={useSocketStore.getState().connected ? 'text-green-500' : 'text-gray-400'} />
+            <span className={`text-xs font-medium ${useSocketStore.getState().connected ? 'text-green-700' : 'text-gray-500'}`}>
+              {useSocketStore.getState().connected ? 'Connecte' : 'Hors ligne'}
+            </span>
           </div>
 
           {/* Notifications */}
-          <button className="relative p-2 rounded-xl hover:bg-white/40 transition-colors">
-            <Bell size={20} className="text-gray-600" />
-            <span className="absolute top-1 right-1 w-2 h-2 bg-primary-500 rounded-full" />
-          </button>
+          <NotificationBell />
 
           {/* Avatar */}
           <div className="w-9 h-9 rounded-full bg-gradient-to-br from-primary-400 to-primary-600 flex items-center justify-center text-white text-sm font-bold shadow-md">

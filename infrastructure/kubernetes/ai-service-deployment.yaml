@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: callme-ai-service
+  labels:
+    app: callme-ai-service
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: callme-ai-service
+  template:
+    metadata:
+      labels:
+        app: callme-ai-service
+    spec:
+      containers:
+        - name: ai-service
+          image: callme/ai-service:latest
+          ports:
+            - containerPort: 8000
+          env:
+            - name: OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: callme-secrets
+                  key: openai-api-key
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "200m"
+            limits:
+              memory: "1Gi"
+              cpu: "1000m"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: callme-ai-service
+spec:
+  selector:
+    app: callme-ai-service
+  ports:
+    - port: 8000
+      targetPort: 8000
+  type: ClusterIP

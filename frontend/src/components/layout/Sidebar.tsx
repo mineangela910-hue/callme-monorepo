@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Users, Phone, Megaphone, BarChart3,
   Settings, LogOut, Headphones, Monitor, UserCog, PhoneCall,
+  GitBranch, Contact2,
 } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 
@@ -25,7 +26,9 @@ const adminLinks = [
   { to: '/admin/campaigns', icon: Megaphone, label: 'Campagnes' },
   { to: '/admin/leads', icon: Users, label: 'Leads' },
   { to: '/admin/calls', icon: Phone, label: 'Appels' },
+  { to: '/admin/contacts', icon: Contact2, label: 'Contacts' },
   { to: '/admin/reports', icon: BarChart3, label: 'Rapports' },
+  { to: '/admin/ivr-editor', icon: GitBranch, label: 'Editeur IVR' },
   { to: '/admin/settings', icon: Settings, label: 'Parametres' },
 ];
 

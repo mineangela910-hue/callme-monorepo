@@ -11,6 +11,9 @@ import { leadsRouter } from './leads/leads.routes';
 import { callsRouter } from './calls/calls.routes';
 import { campaignsRouter } from './campaigns/campaigns.routes';
 import { reportsRouter } from './reports/reports.routes';
+import { contactsRouter } from './contacts/contacts.routes';
+import { aiOrchestratorRouter } from './ai-orchestrator/ai-orchestrator.routes';
+import { telephonyRouter } from './telephony/telephony.routes';
 import { errorHandler } from './shared/middleware/error.middleware';
 import { setupWebSocket } from './websocket/ws.server';
 
@@ -41,7 +44,7 @@ app.use('/api/', limiter);
 
 // Health Check
 app.get('/health', (_req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString(), version: '0.1.0' });
+  res.json({ status: 'ok', timestamp: new Date().toISOString(), version: '0.2.0' });
 });
 
 // API Routes
@@ -52,6 +55,9 @@ app.use(`${API_PREFIX}/leads`, leadsRouter);
 app.use(`${API_PREFIX}/calls`, callsRouter);
 app.use(`${API_PREFIX}/campaigns`, campaignsRouter);
 app.use(`${API_PREFIX}/reports`, reportsRouter);
+app.use(`${API_PREFIX}/contacts`, contactsRouter);
+app.use(`${API_PREFIX}/ai`, aiOrchestratorRouter);
+app.use(`${API_PREFIX}/telephony`, telephonyRouter);
 
 // Error Handler
 app.use(errorHandler);
