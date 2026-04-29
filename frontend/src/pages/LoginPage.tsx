@@ -1,129 +1,105 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import axios from 'axios';
-
-interface LoginFormData {
-  email: string;
-  password: string;
-  tenantId: string;
-}
+import { useNavigate, Link } from 'react-router-dom';
+import { Phone, ArrowRight } from 'lucide-react';
+import { useAuthStore } from '../store/authStore';
 
 export default function LoginPage() {
-  const [formData, setFormData] = useState<LoginFormData>({
-    email: '',
-    password: '',
-    tenantId: '',
-  });
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const { login, isLoading } = useAuthStore();
   const navigate = useNavigate();
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setError('');
-
     try {
-      const response = await axios.post('http://localhost:3000/api/v1/auth/login', formData);
-      
-      // Store tokens
-      localStorage.setItem('token', response.data.token);
-      localStorage.setItem('refreshToken', response.data.refreshToken);
-      
-      // Redirect to dashboard
-      navigate('/dashboard');
-    } catch (err: any) {
-      setError(err.response?.data?.error || 'Login failed');
-    } finally {
-      setLoading(false);
+      await login(email, password);
+      navigate('/');
+    } catch (err: unknown) {
+      const axiosErr = err as { response?: { data?: { error?: string } } };
+      setError(axiosErr.response?.data?.error || 'Echec de connexion');
     }
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-orange-50 to-white flex items-center justify-center px-4">
-      <div className="w-full max-w-md">
-        {/* Glassmorphism Card */}
-        <div className="backdrop-blur-md bg-white/30 border border-white/20 rounded-2xl shadow-2xl p-8">
-          {/* Header */}
-          <div className="mb-8">
-            <h1 className="text-3xl font-bold bg-gradient-to-r from-orange-500 to-orange-600 bg-clip-text text-transparent">
-              CALLME
-            </h1>
-            <p className="text-gray-600 text-sm mt-2">Gagnez durablement</p>
-          </div>
+    <div className="min-h-screen flex items-center justify-center px-4 bg-gradient-to-br from-primary-50 via-white to-primary-50/30">
+      {/* Decorative Elements */}
+      <div className="fixed top-0 left-0 w-full h-full pointer-events-none overflow-hidden">
+        <div className="absolute -top-40 -right-40 w-96 h-96 bg-primary-200/20 rounded-full blur-3xl" />
+        <div className="absolute -bottom-40 -left-40 w-96 h-96 bg-primary-300/15 rounded-full blur-3xl" />
+        <div className="absolute top-1/4 left-1/4 w-64 h-64 bg-primary-100/20 rounded-full blur-2xl" />
+      </div>
 
-          {/* Form */}
+      <div className="w-full max-w-md relative z-10">
+        {/* Logo */}
+        <div className="text-center mb-8">
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-primary-500 to-primary-600 shadow-lg shadow-primary-500/30 mb-4">
+            <Phone size={28} className="text-white" />
+          </div>
+          <h1 className="text-4xl font-extrabold gradient-text">CallMe</h1>
+          <p className="text-gray-400 text-sm mt-1">Cloud Call Center Premium</p>
+        </div>
+
+        {/* Glass Card */}
+        <div className="glass-card-solid p-8">
+          <h2 className="text-xl font-bold text-gray-800 mb-1">Connexion</h2>
+          <p className="text-sm text-gray-500 mb-6">Accedez a votre espace de travail</p>
+
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && (
-              <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
+              <div className="bg-red-50/80 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-sm backdrop-blur-sm">
                 {error}
               </div>
             )}
 
             <div>
-              <label className="block text-gray-700 text-sm font-medium mb-2">
-                Tenant ID
-              </label>
-              <input
-                type="text"
-                name="tenantId"
-                value={formData.tenantId}
-                onChange={handleChange}
-                placeholder="Enter your tenant ID"
-                className="w-full px-4 py-2 bg-white/50 border border-white/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800 placeholder-gray-400"
-                required
-              />
-            </div>
-
-            <div>
-              <label className="block text-gray-700 text-sm font-medium mb-2">
-                Email
-              </label>
+              <label className="block text-gray-700 text-sm font-medium mb-1.5">Email</label>
               <input
                 type="email"
-                name="email"
-                value={formData.email}
-                onChange={handleChange}
-                placeholder="your@email.com"
-                className="w-full px-4 py-2 bg-white/50 border border-white/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800 placeholder-gray-400"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="votre@email.com"
+                className="glass-input"
                 required
               />
             </div>
 
             <div>
-              <label className="block text-gray-700 text-sm font-medium mb-2">
-                Password
-              </label>
+              <label className="block text-gray-700 text-sm font-medium mb-1.5">Mot de passe</label>
               <input
                 type="password"
-                name="password"
-                value={formData.password}
-                onChange={handleChange}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full px-4 py-2 bg-white/50 border border-white/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800 placeholder-gray-400"
+                className="glass-input"
                 required
               />
             </div>
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white font-semibold py-2 rounded-lg transition-all duration-300 disabled:opacity-50"
-            >
-              {loading ? 'Logging in...' : 'Sign In'}
+            <button type="submit" disabled={isLoading} className="glass-button w-full flex items-center justify-center gap-2">
+              {isLoading ? (
+                <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+              ) : (
+                <>
+                  Se connecter
+                  <ArrowRight size={16} />
+                </>
+              )}
             </button>
           </form>
 
-          {/* Footer */}
-          <p className="text-center text-gray-600 text-xs mt-6">
-            Don't have an account? <span className="text-orange-600 cursor-pointer hover:underline">Sign up</span>
-          </p>
+          <div className="mt-6 text-center">
+            <Link to="/register" className="text-sm text-primary-600 hover:text-primary-700 font-medium">
+              Creer un compte organisation
+            </Link>
+          </div>
         </div>
+
+        {/* Footer */}
+        <p className="text-center text-gray-400 text-xs mt-6">
+          Developpe par <span className="font-semibold text-gray-500">Ainsi Consulting</span>
+        </p>
       </div>
     </div>
   );
