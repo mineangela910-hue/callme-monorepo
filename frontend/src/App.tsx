@@ -18,6 +18,8 @@ import AdminCampaignsPage from './pages/admin/AdminCampaignsPage';
 import AdminCallsPage from './pages/admin/AdminCallsPage';
 import AdminReportsPage from './pages/admin/AdminReportsPage';
 import AdminSettingsPage from './pages/admin/AdminSettingsPage';
+import AdminIVREditorPage from './pages/admin/AdminIVREditorPage';
+import AdminContactsPage from './pages/admin/AdminContactsPage';
 
 // Agent Pages
 import AgentSoftphone from './pages/agent/AgentSoftphone';
@@ -89,6 +91,8 @@ function App() {
             <Route path="admin/calls" element={<AdminCallsPage />} />
             <Route path="admin/reports" element={<AdminReportsPage />} />
             <Route path="admin/settings" element={<AdminSettingsPage />} />
+            <Route path="admin/ivr-editor" element={<AdminIVREditorPage />} />
+            <Route path="admin/contacts" element={<AdminContactsPage />} />
 
             {/* Agent Routes */}
             <Route path="agent" element={<AgentSoftphone />} />

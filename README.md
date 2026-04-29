@@ -1,88 +1,101 @@
-# 🚀 CALLME — Cloud Call Center Premium 2026
+# CallMe — Cloud Call Center Premium
 
-> **CALLME — Gagnez durablement**
+> **CCaaS AI-First** — Alternative moderne a VICIdial
+> Developpe par **Ainsi Consulting**
 
-Le nouveau standard entre VICIdial + Aircall + Ringover + Kavkom avec IA native.
-
-## 📐 Architecture Master
-
-```
-CALLME — Multi-tenant SaaS Call Center
-├── 🌐 TELEPHONY ENGINE (FreeSWITCH/Asterisk)
-├── 📞 DIALER ENGINE (Predictive + Smart Auto)
-├── 💎 CRM ENGINE (Native & Powerful)
-├── 👤 AGENT INTERFACE (Browser Softphone)
-├── 👁️ SUPERVISOR PANEL (Real-time Wallboard)
-├── 📊 MANAGER DASHBOARD (Business ROI)
-├── 🤖 AI INTELLIGENCE LAYER (Native)
-├── 📱 OMNICHANNEL (WhatsApp, SMS, Email)
-├── 💳 BILLING SaaS (Stripe)
-└── 🏢 MULTI-TENANT (Complete Isolation)
-```
-
-## 📦 Monorepo Structure
+## Architecture
 
 ```
 callme-monorepo/
-├── backend/              # Node.js + TypeScript API
-├── frontend/             # React + Tailwind + Glassmorphism
-├── ai/                   # Python + ML
-├── telephony/            # FreeSWITCH + Kamailio Config
-├── infra/                # Docker + Kubernetes
-├── docs/                 # Architecture & Specifications
-├── .github/workflows/    # CI/CD
-└── package.json          # Turborepo root
+├── backend/           # Node.js + Express + TypeScript + Prisma
+│   ├── src/
+│   │   ├── auth/              # JWT Auth multi-tenant
+│   │   ├── users/             # CRUD utilisateurs
+│   │   ├── leads/             # CRM leads
+│   │   ├── contacts/          # CRM contacts enrichis
+│   │   ├── calls/             # Gestion appels
+│   │   ├── campaigns/         # Gestion campagnes (4 modes dialer)
+│   │   ├── reports/           # Rapports & KPIs
+│   │   ├── ai-orchestrator/   # Proxy vers service IA
+│   │   ├── telephony/         # Adapter FreeSWITCH ESL
+│   │   ├── websocket/         # Socket.io temps reel
+│   │   └── shared/            # Middleware, types, Prisma
+│   ├── prisma/                # Schema & migrations
+│   └── tests/                 # Test stubs
+├── frontend/          # React 18 + Vite + Tailwind (Glassmorphisme)
+│   └── src/
+│       ├── pages/
+│       │   ├── admin/         # Dashboard, Users, Campaigns, Leads,
+│       │   │                  # Calls, Contacts, Reports, IVR Editor, Settings
+│       │   ├── agent/         # Softphone, Leads, Calls
+│       │   └── supervisor/    # Wallboard, Agents, Calls Live, Reports
+│       ├── components/        # Layout, Shared (DataTable, StatCard, NotificationBell)
+│       ├── store/             # Zustand (auth, socket)
+│       └── services/          # API client Axios
+├── ai/                # Python + FastAPI
+│   └── main.py                # 10 endpoints IA (STT, LLM, Sentiment,
+│                              # Quality, Agent Assist, Fraud, Biometrics, TTS, Coaching)
+├── telephony/         # FreeSWITCH configuration
+│   └── freeswitch/conf/       # Dialplan, SIP profiles (WebRTC/WSS)
+├── infrastructure/    # DevOps
+│   ├── kubernetes/            # Deployments, Services, Ingress
+│   └── terraform/             # AWS (VPC, EKS, RDS, ElastiCache, S3)
+├── docs/              # Documentation
+│   ├── SPECIFICATION_TECHNIQUE.md
+│   ├── architecture.md
+│   ├── api_specs.md
+│   └── DATABASE_SCHEMA.md
+├── docker-compose.yml # 6 services (postgres, redis, backend, frontend, ai, freeswitch)
+└── .env.example
 ```
 
-## 🎯 MVP Phase 1 (Weeks 1-12)
-
-- [ ] Authentication & Multi-tenant Isolation
-- [ ] Telephony Engine (WebRTC Browser)
-- [ ] Basic CRM (Leads, Customers, Opportunities)
-- [ ] Manual Dialer + Click-to-Call
-- [ ] Agent Interface (Softphone + Lead Screen)
-- [ ] AI Auto Summary
-- [ ] Basic Reporting
-- [ ] Billing Integration (Stripe)
-
-## 🔧 Tech Stack
-
-**Backend** : Node.js + Express + TypeScript + PostgreSQL + Redis
-**Frontend** : React 18 + TypeScript + Tailwind + ShadcnUI
-**AI/ML** : Python + OpenAI API + Whisper
-**Telephony** : FreeSWITCH + Kamailio + WebRTC
-**DevOps** : Docker + Kubernetes + GitHub Actions
-
-## 🚀 Quick Start
+## Quick Start
 
 ```bash
-# Install dependencies
+# Install
 npm install
 
-# Start dev environment
-docker-compose up -d
+# Dev (frontend + backend)
 npm run dev
 
-# Build for production
+# Docker Compose (tous les services)
+docker-compose up -d
+
+# Build production
 npm run build
 ```
 
-## 📖 Documentation
+## Stack Technique
 
-See `/docs` for complete architecture specifications.
+| Couche | Technologies |
+|--------|-------------|
+| Backend | Node.js 20+, Express, TypeScript, Prisma, PostgreSQL, Redis, Socket.io |
+| Frontend | React 18, Vite, Tailwind CSS 3.4, Zustand, Recharts |
+| IA | Python, FastAPI, OpenAI Whisper, GPT-4 |
+| Telephonie | FreeSWITCH, WebRTC/WSS, SIP |
+| Infra | Docker, Kubernetes, Terraform (AWS) |
 
-## 👤 Team
+## Fonctionnalites
 
-**Architect & CTO** : Senior SaaS + Call Center Expert
+- **Multi-tenant** : Isolation complete par organisation
+- **4 modes Dialer** : Manual, Preview, Progressive, Predictive
+- **IA temps reel** : Transcription, sentiment, suggestions, scoring qualite
+- **Softphone WebRTC** : Dial pad, transcription live, script d'appel
+- **Wallboard Superviseur** : Agents live, file d'attente, alertes IA
+- **Editeur IVR** : Configuration drag-and-drop des flux telephoniques
+- **CRM** : Leads + Contacts avec tags, scoring, recherche
+- **Detection de fraude** : Analyse en temps reel des appels
+- **Coaching IA** : Evaluation et recommandations pour les agents
+- **Notifications** : Systeme d'alertes temps reel via WebSocket
+- **Design** : Glassmorphisme premium orange gradient + blanc
 
-## 📅 Timeline
+## Documentation
 
-- **Phase 1** : MVP (Weeks 1-12)
-- **Phase 2** : Predictive Engine (Weeks 12-28)
-- **Phase 3** : Enterprise Features (Weeks 28-48)
+- [Specification Technique](docs/SPECIFICATION_TECHNIQUE.md)
+- [Architecture](docs/architecture.md)
+- [API Specs](docs/api_specs.md)
+- [Schema BDD](docs/DATABASE_SCHEMA.md)
 
 ---
 
-**Status** : 🔨 Under Construction
-
-**Last Updated** : 2026-04-29
+**CallMe v0.2.0** — Developpe par **Ainsi Consulting**

@@ -1,34 +1,40 @@
-# CALLME AI Service
+# CallMe AI Service
 
-Python-based AI/ML service for:
-- Call transcription (Whisper)
-- Call summarization (GPT-4)
-- Quality scoring
-- Sentiment analysis
-- Agent coaching
+Service d'Intelligence Artificielle Python/FastAPI pour la plateforme CallMe.
 
-## Services
+## Stack
+- **Framework:** FastAPI
+- **STT:** OpenAI Whisper API
+- **LLM:** GPT-4 (OpenAI)
+- **Sentiment:** NLP natif + API
 
-### Transcription
-- Whisper (OpenAI)
-- Faster Whisper (optimized)
-- Local models (Ollama)
-
-### Summarization
-- GPT-4 (premium)
-- Claude (fallback)
-- Local LLM (Ollama)
-
-### Quality Scoring
-- Script compliance
-- Voice quality
-- Objection handling
-- Closing effectiveness
-
-## API
-
+## Installation
+```bash
+pip install -r requirements.txt
 ```
-POST /api/v1/transcribe
-POST /api/v1/summarize
-POST /api/v1/quality-score
+
+## Démarrage
+```bash
+uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 ```
+
+## Endpoints
+
+| Endpoint | Méthode | Description |
+|----------|---------|-------------|
+| `/health` | GET | Health check |
+| `/api/v1/transcribe` | POST | Transcription audio (Whisper) |
+| `/api/v1/summarize` | POST | Résumé d'appel (GPT-4) |
+| `/api/v1/sentiment` | POST | Analyse de sentiment |
+| `/api/v1/quality-score` | POST | Scoring qualité agent |
+| `/api/v1/agent-assist` | POST | Suggestions temps réel (GPT-4) |
+| `/api/v1/fraud-detection` | POST | Détection de fraude |
+| `/api/v1/voice-biometrics` | POST | Biométrie vocale |
+| `/api/v1/tts` | POST | Synthèse vocale |
+| `/api/v1/coaching` | POST | Coaching IA agent |
+
+## Mode Démo
+Sans `OPENAI_API_KEY`, les endpoints retournent des données de démonstration réalistes.
+
+---
+*Développé par Ainsi Consulting*
