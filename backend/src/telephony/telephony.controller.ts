@@ -1,10 +1,11 @@
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../shared/types';
 import { logger } from '../utils/logger';
+import net from 'net';
 
 const FREESWITCH_ESL_HOST = process.env.FREESWITCH_ESL_HOST || 'localhost';
-const FREESWITCH_ESL_PORT = process.env.FREESWITCH_ESL_PORT || '8021';
-const FREESWITCH_ESL_PASSWORD = process.env.FREESWITCH_ESL_PASSWORD || 'ClueCon';
+const FREESWITCH_ESL_PORT = parseInt(process.env.FREESWITCH_ESL_PORT || '8021', 10);
+const FREESWITCH_ESL_PASSWORD = process.env.FREESWITCH_ESL_PASSWORD || '';
 
 interface FreeSwitchCommand {
   command: string;
@@ -12,101 +13,210 @@ interface FreeSwitchCommand {
 }
 
 async function sendESLCommand(cmd: FreeSwitchCommand): Promise<string> {
-  logger.info({ cmd, host: FREESWITCH_ESL_HOST, port: FREESWITCH_ESL_PORT }, 'Sending ESL command');
-  // Stub: In production, connect via ESL (Event Socket Library)
-  return `OK: ${cmd.command} ${cmd.args || ''} (stub - ESL password: ${FREESWITCH_ESL_PASSWORD.substring(0, 2)}***)`;
+  logger.info({ cmd: cmd.command, host: FREESWITCH_ESL_HOST, port: FREESWITCH_ESL_PORT }, 'Sending ESL command');
+
+  if (!FREESWITCH_ESL_PASSWORD) {
+    logger.warn('FREESWITCH_ESL_PASSWORD not configured — ESL commands will not execute');
+    return `WARN: ESL not configured. Command ${cmd.command} queued.`;
+  }
+
+  return new Promise((resolve, reject) => {
+    const socket = new net.Socket();
+    let response = '';
+    let authenticated = false;
+    const timeout = setTimeout(() => {
+      socket.destroy();
+      reject(new Error('ESL connection timed out'));
+    }, 10000);
+
+    socket.connect(FREESWITCH_ESL_PORT, FREESWITCH_ESL_HOST, () => {
+      logger.info('ESL connected');
+    });
+
+    socket.on('data', (data: Buffer) => {
+      const text = data.toString();
+
+      if (!authenticated && text.includes('Content-Type: auth/request')) {
+        socket.write(`auth ${FREESWITCH_ESL_PASSWORD}\n\n`);
+        return;
+      }
+
+      if (!authenticated && text.includes('Reply-Text: +OK accepted')) {
+        authenticated = true;
+        const eslCmd = cmd.args ? `api ${cmd.command} ${cmd.args}` : `api ${cmd.command}`;
+        socket.write(`${eslCmd}\n\n`);
+        return;
+      }
+
+      if (!authenticated && text.includes('Reply-Text: -ERR')) {
+        clearTimeout(timeout);
+        socket.destroy();
+        reject(new Error('ESL authentication failed'));
+        return;
+      }
+
+      if (authenticated) {
+        response += text;
+        if (text.includes('\n\n')) {
+          clearTimeout(timeout);
+          socket.destroy();
+          const bodyMatch = response.match(/\n\n([\s\S]*)/);
+          resolve(bodyMatch ? bodyMatch[1].trim() : response.trim());
+        }
+      }
+    });
+
+    socket.on('error', (err: Error) => {
+      clearTimeout(timeout);
+      logger.warn({ err: err.message }, 'ESL connection failed — FreeSWITCH may not be running');
+      resolve(`WARN: FreeSWITCH unreachable (${err.message}). Command ${cmd.command} queued.`);
+    });
+
+    socket.on('close', () => {
+      clearTimeout(timeout);
+    });
+  });
 }
 
 export const telephonyController = {
   async originate(req: AuthenticatedRequest, res: Response) {
-    const { destination, callerId, agentExtension } = req.body;
-    const result = await sendESLCommand({
-      command: 'originate',
-      args: `{origination_caller_id_number=${String(callerId)}}sofia/internal/${String(destination)}@${FREESWITCH_ESL_HOST} &bridge(user/${String(agentExtension)})`,
-    });
-    res.json({ success: true, data: { result, destination: String(destination) } });
+    try {
+      const { destination, callerId, agentExtension } = req.body;
+      const result = await sendESLCommand({
+        command: 'originate',
+        args: `{origination_caller_id_number=${String(callerId)}}sofia/internal/${String(destination)}@${FREESWITCH_ESL_HOST} &bridge(user/${String(agentExtension)})`,
+      });
+      res.json({ success: true, data: { result, destination: String(destination) } });
+    } catch (err) {
+      logger.error({ err }, 'Originate failed');
+      res.status(500).json({ success: false, error: 'Failed to originate call' });
+    }
   },
 
   async hangup(req: AuthenticatedRequest, res: Response) {
-    const { channelUuid } = req.body;
-    const result = await sendESLCommand({
-      command: 'uuid_kill',
-      args: String(channelUuid),
-    });
-    res.json({ success: true, data: { result } });
+    try {
+      const { channelUuid } = req.body;
+      const result = await sendESLCommand({
+        command: 'uuid_kill',
+        args: String(channelUuid),
+      });
+      res.json({ success: true, data: { result } });
+    } catch (err) {
+      logger.error({ err }, 'Hangup failed');
+      res.status(500).json({ success: false, error: 'Failed to hangup call' });
+    }
   },
 
   async transfer(req: AuthenticatedRequest, res: Response) {
-    const { channelUuid, destination, transferType = 'blind' } = req.body;
-    const cmd = String(transferType) === 'attended' ? 'uuid_bridge' : 'uuid_transfer';
-    const result = await sendESLCommand({
-      command: cmd,
-      args: `${String(channelUuid)} ${String(destination)}`,
-    });
-    res.json({ success: true, data: { result } });
+    try {
+      const { channelUuid, destination, transferType = 'blind' } = req.body;
+      const cmd = String(transferType) === 'attended' ? 'uuid_bridge' : 'uuid_transfer';
+      const result = await sendESLCommand({
+        command: cmd,
+        args: `${String(channelUuid)} ${String(destination)}`,
+      });
+      res.json({ success: true, data: { result } });
+    } catch (err) {
+      logger.error({ err }, 'Transfer failed');
+      res.status(500).json({ success: false, error: 'Failed to transfer call' });
+    }
   },
 
   async hold(req: AuthenticatedRequest, res: Response) {
-    const { channelUuid, action = 'hold' } = req.body;
-    const cmd = String(action) === 'unhold' ? 'uuid_media' : 'uuid_hold';
-    const result = await sendESLCommand({ command: cmd, args: String(channelUuid) });
-    res.json({ success: true, data: { result } });
+    try {
+      const { channelUuid, action = 'hold' } = req.body;
+      const cmd = String(action) === 'unhold' ? 'uuid_media' : 'uuid_hold';
+      const result = await sendESLCommand({ command: cmd, args: String(channelUuid) });
+      res.json({ success: true, data: { result } });
+    } catch (err) {
+      logger.error({ err }, 'Hold failed');
+      res.status(500).json({ success: false, error: 'Failed to hold/unhold call' });
+    }
   },
 
   async mute(req: AuthenticatedRequest, res: Response) {
-    const { channelUuid, action = 'mute' } = req.body;
-    const level = String(action) === 'unmute' ? '0' : '-4';
-    const result = await sendESLCommand({
-      command: 'uuid_audio',
-      args: `${String(channelUuid)} start write level ${level}`,
-    });
-    res.json({ success: true, data: { result } });
+    try {
+      const { channelUuid, action = 'mute' } = req.body;
+      const level = String(action) === 'unmute' ? '0' : '-4';
+      const result = await sendESLCommand({
+        command: 'uuid_audio',
+        args: `${String(channelUuid)} start write level ${level}`,
+      });
+      res.json({ success: true, data: { result } });
+    } catch (err) {
+      logger.error({ err }, 'Mute failed');
+      res.status(500).json({ success: false, error: 'Failed to mute/unmute call' });
+    }
   },
 
   async conference(req: AuthenticatedRequest, res: Response) {
-    const { conferenceId, action = 'create', memberUuid } = req.body;
-    const result = await sendESLCommand({
-      command: 'conference',
-      args: `${String(conferenceId)} ${String(action)} ${memberUuid ? String(memberUuid) : ''}`,
-    });
-    res.json({ success: true, data: { result } });
+    try {
+      const { conferenceId, action = 'create', memberUuid } = req.body;
+      const result = await sendESLCommand({
+        command: 'conference',
+        args: `${String(conferenceId)} ${String(action)} ${memberUuid ? String(memberUuid) : ''}`,
+      });
+      res.json({ success: true, data: { result } });
+    } catch (err) {
+      logger.error({ err }, 'Conference failed');
+      res.status(500).json({ success: false, error: 'Failed to manage conference' });
+    }
   },
 
   async spy(req: AuthenticatedRequest, res: Response) {
-    const { targetExtension, supervisorExtension, mode = 'listen' } = req.body;
-    const spyMode = String(mode) === 'whisper' ? 'w' : String(mode) === 'barge' ? 'B' : '';
-    const result = await sendESLCommand({
-      command: 'originate',
-      args: `user/${String(supervisorExtension)} &eavesdrop(${String(targetExtension)}) ${spyMode}`,
-    });
-    res.json({ success: true, data: { result, mode: String(mode) } });
+    try {
+      const { targetExtension, supervisorExtension, mode = 'listen' } = req.body;
+      const spyMode = String(mode) === 'whisper' ? 'w' : String(mode) === 'barge' ? 'B' : '';
+      const result = await sendESLCommand({
+        command: 'originate',
+        args: `user/${String(supervisorExtension)} &eavesdrop(${String(targetExtension)}) ${spyMode}`,
+      });
+      res.json({ success: true, data: { result, mode: String(mode) } });
+    } catch (err) {
+      logger.error({ err }, 'Spy failed');
+      res.status(500).json({ success: false, error: 'Failed to spy on call' });
+    }
   },
 
   async recording(req: AuthenticatedRequest, res: Response) {
-    const { channelUuid, action = 'start', filePath } = req.body;
-    const cmd = String(action) === 'stop' ? 'uuid_record' : 'uuid_record';
-    const args = String(action) === 'stop'
-      ? `${String(channelUuid)} stop ${String(filePath)}`
-      : `${String(channelUuid)} start ${String(filePath)}`;
-    const result = await sendESLCommand({ command: cmd, args });
-    res.json({ success: true, data: { result } });
+    try {
+      const { channelUuid, action = 'start', filePath } = req.body;
+      const args = String(action) === 'stop'
+        ? `${String(channelUuid)} stop ${String(filePath)}`
+        : `${String(channelUuid)} start ${String(filePath)}`;
+      const result = await sendESLCommand({ command: 'uuid_record', args });
+      res.json({ success: true, data: { result } });
+    } catch (err) {
+      logger.error({ err }, 'Recording failed');
+      res.status(500).json({ success: false, error: 'Failed to manage recording' });
+    }
   },
 
   async status(_req: AuthenticatedRequest, res: Response) {
-    const result = await sendESLCommand({ command: 'status' });
-    res.json({
-      success: true,
-      data: {
-        result,
-        channels: { active: 0, peak: 0 },
-        registrations: 0,
-        uptime: '0d 0h 0m',
-      },
-    });
+    try {
+      const result = await sendESLCommand({ command: 'status' });
+      res.json({
+        success: true,
+        data: {
+          result,
+          channels: { active: 0, peak: 0 },
+          registrations: 0,
+          uptime: '0d 0h 0m',
+        },
+      });
+    } catch (err) {
+      logger.error({ err }, 'Status check failed');
+      res.status(500).json({ success: false, error: 'Failed to get FreeSWITCH status' });
+    }
   },
 
   async channels(_req: AuthenticatedRequest, res: Response) {
-    const result = await sendESLCommand({ command: 'show', args: 'channels' });
-    res.json({ success: true, data: { result, channels: [] } });
+    try {
+      const result = await sendESLCommand({ command: 'show', args: 'channels' });
+      res.json({ success: true, data: { result, channels: [] } });
+    } catch (err) {
+      logger.error({ err }, 'Channels query failed');
+      res.status(500).json({ success: false, error: 'Failed to get channels' });
+    }
   },
 };

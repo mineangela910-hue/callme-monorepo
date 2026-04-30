@@ -1,11 +1,17 @@
-import React, { useState } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Phone, PhoneOff, Mic, MicOff, Volume2, VolumeX,
   Pause, Play, ArrowRightLeft, Clock, User, MessageSquare,
+  PhoneIncoming, Wifi, WifiOff,
 } from 'lucide-react';
 import Header from '../../components/layout/Header';
+import { sipService, SipStatus, CallSession, CallState } from '../../services/sipService';
+import { useSocketStore } from '../../store/socketStore';
 
 type AgentState = 'AVAILABLE' | 'ON_CALL' | 'BREAK' | 'AFTER_CALL';
+
+const SIP_WS_SERVER = import.meta.env.VITE_SIP_WS_SERVER || 'wss://pbx.callme.cloud:7443';
+const SIP_DOMAIN = import.meta.env.VITE_SIP_DOMAIN || 'callme.cloud';
 
 export default function AgentSoftphone() {
   const [agentStatus, setAgentStatus] = useState<AgentState>('AVAILABLE');
@@ -14,16 +20,186 @@ export default function AgentSoftphone() {
   const [isOnHold, setIsOnHold] = useState(false);
   const [dialNumber, setDialNumber] = useState('');
   const [callDuration, setCallDuration] = useState(0);
-  const [transcription, setTranscription] = useState<string[]>([
-    'Client: Bonjour, je voudrais des informations sur votre offre.',
-    'Agent: Bien sur, je serais ravi de vous aider. Quelle offre vous interesse ?',
-    'Client: L\'offre PRO pour les centres d\'appels.',
-  ]);
-  const [suggestions, setSuggestions] = useState([
-    'Mentionner la reduction de 20% pour les nouveaux clients',
-    'Proposer une demo personnalisee',
-    'Parler de la fonctionnalite IA native',
-  ]);
+  const [sipStatus, setSipStatus] = useState<SipStatus>('DISCONNECTED');
+  const [currentCall, setCurrentCall] = useState<CallSession | null>(null);
+  const [incomingCall, setIncomingCall] = useState<CallSession | null>(null);
+  const [transcription, setTranscription] = useState<string[]>([]);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [sipError, setSipError] = useState<string | null>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement>(null);
+  const socket = useSocketStore(s => s.socket);
+
+  // SIP event handlers
+  useEffect(() => {
+    const handleStatusChange = (status: unknown) => {
+      setSipStatus(status as SipStatus);
+      if (status === 'ERROR') {
+        setSipError('Connexion SIP echouee');
+      } else {
+        setSipError(null);
+      }
+    };
+
+    const handleCallStateChange = (call: unknown) => {
+      const c = call as CallSession;
+      setCurrentCall(c);
+      setCallDuration(c.duration);
+
+      if (c.state === 'IN_PROGRESS') {
+        setAgentStatus('ON_CALL');
+        // Attach remote audio stream
+        if (c.remoteStream && remoteAudioRef.current) {
+          remoteAudioRef.current.srcObject = c.remoteStream;
+          remoteAudioRef.current.play().catch(() => {});
+        }
+      }
+    };
+
+    const handleIncomingCall = (call: unknown) => {
+      setIncomingCall(call as CallSession);
+    };
+
+    const handleCallEnded = () => {
+      setAgentStatus('AFTER_CALL');
+      setCurrentCall(null);
+      setIncomingCall(null);
+      setIsOnHold(false);
+      setIsMuted(false);
+      setCallDuration(0);
+    };
+
+    const handleError = (data: unknown) => {
+      const err = data as { message: string };
+      setSipError(err.message);
+      setTimeout(() => setSipError(null), 5000);
+    };
+
+    sipService.on('statusChange', handleStatusChange);
+    sipService.on('callStateChange', handleCallStateChange);
+    sipService.on('incomingCall', handleIncomingCall);
+    sipService.on('callEnded', handleCallEnded);
+    sipService.on('error', handleError);
+
+    return () => {
+      sipService.off('statusChange', handleStatusChange);
+      sipService.off('callStateChange', handleCallStateChange);
+      sipService.off('incomingCall', handleIncomingCall);
+      sipService.off('callEnded', handleCallEnded);
+      sipService.off('error', handleError);
+    };
+  }, []);
+
+  // Socket.IO real-time events for transcription and AI suggestions
+  useEffect(() => {
+    if (!socket) return;
+
+    const handleTranscription = (data: { text: string }) => {
+      setTranscription(prev => [...prev, data.text].slice(-20));
+    };
+
+    const handleSuggestion = (data: { suggestion: string }) => {
+      setSuggestions(prev => [data.suggestion, ...prev].slice(0, 5));
+    };
+
+    socket.on('ai:transcription', handleTranscription);
+    socket.on('ai:suggestion', handleSuggestion);
+
+    return () => {
+      socket.off('ai:transcription', handleTranscription);
+      socket.off('ai:suggestion', handleSuggestion);
+    };
+  }, [socket]);
+
+  const connectSip = useCallback(async () => {
+    await sipService.connect({
+      wsServer: SIP_WS_SERVER,
+      sipDomain: SIP_DOMAIN,
+      extension: '1001', // Would come from user profile
+      password: '',       // Would come from SIP credentials
+      displayName: 'Agent CallMe',
+    });
+  }, []);
+
+  const disconnectSip = useCallback(() => {
+    sipService.disconnect();
+  }, []);
+
+  const handleDial = useCallback(async () => {
+    if (!dialNumber) return;
+
+    if (sipStatus === 'REGISTERED') {
+      // Real SIP call via WebRTC
+      await sipService.dial(dialNumber);
+    } else {
+      // Fallback: notify backend via API to originate via FreeSWITCH
+      try {
+        const token = localStorage.getItem('token');
+        const response = await fetch(
+          `${import.meta.env.VITE_API_URL || 'http://localhost:3000'}/api/v1/telephony/originate`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              destination: dialNumber,
+              callerId: '0033100000000',
+              agentExtension: '1001',
+            }),
+          },
+        );
+        if (response.ok) {
+          setAgentStatus('ON_CALL');
+          setCallDuration(0);
+          socket?.emit('call:started', { callId: `call-${Date.now()}`, leadId: undefined });
+        }
+      } catch {
+        setSipError('Echec de l\'appel');
+      }
+    }
+  }, [dialNumber, sipStatus, socket]);
+
+  const handleHangup = useCallback(() => {
+    if (sipStatus === 'REGISTERED' && currentCall) {
+      sipService.hangup();
+    } else {
+      setAgentStatus('AFTER_CALL');
+      socket?.emit('call:ended', { callId: `call-${Date.now()}`, duration: callDuration });
+    }
+    setDialNumber('');
+    setCallDuration(0);
+  }, [sipStatus, currentCall, callDuration, socket]);
+
+  const handleAnswer = useCallback(async () => {
+    await sipService.answerCall();
+    setIncomingCall(null);
+  }, []);
+
+  const handleToggleMute = useCallback(() => {
+    if (sipStatus === 'REGISTERED') {
+      const muted = sipService.toggleMute();
+      setIsMuted(muted);
+    } else {
+      setIsMuted(prev => !prev);
+    }
+  }, [sipStatus]);
+
+  const handleToggleHold = useCallback(async () => {
+    if (sipStatus === 'REGISTERED') {
+      const held = await sipService.toggleHold();
+      setIsOnHold(held);
+    } else {
+      setIsOnHold(prev => !prev);
+    }
+  }, [sipStatus]);
+
+  const handleDtmf = useCallback((digit: string) => {
+    setDialNumber(p => p + digit);
+    if (currentCall && sipStatus === 'REGISTERED') {
+      sipService.sendDtmf(digit);
+    }
+  }, [currentCall, sipStatus]);
 
   const statusColors = {
     AVAILABLE: 'bg-green-500',
@@ -41,25 +217,71 @@ export default function AgentSoftphone() {
 
   const formatTime = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
-  const handleDial = () => {
-    if (dialNumber) {
-      setAgentStatus('ON_CALL');
-      setCallDuration(0);
-    }
-  };
-
-  const handleHangup = () => {
-    setAgentStatus('AFTER_CALL');
-    setDialNumber('');
-    setCallDuration(0);
-  };
-
   const dialPad = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'];
+
+  const isOnCall = agentStatus === 'ON_CALL' || (currentCall && ['IN_PROGRESS', 'ON_HOLD', 'RINGING', 'DIALING'].includes(currentCall.state));
 
   return (
     <>
       <Header title="Softphone" subtitle="Interface Agent" />
+      {/* Hidden audio element for remote stream */}
+      <audio ref={remoteAudioRef} autoPlay playsInline />
+
       <div className="flex-1 overflow-auto p-6">
+        {/* SIP Connection Status Bar */}
+        <div className={`mb-4 p-3 rounded-xl flex items-center justify-between text-sm ${
+          sipStatus === 'REGISTERED' ? 'bg-green-50 text-green-700 border border-green-200' :
+          sipStatus === 'CONNECTING' ? 'bg-yellow-50 text-yellow-700 border border-yellow-200' :
+          sipStatus === 'ERROR' ? 'bg-red-50 text-red-700 border border-red-200' :
+          'bg-gray-50 text-gray-600 border border-gray-200'
+        }`}>
+          <div className="flex items-center gap-2">
+            {sipStatus === 'REGISTERED' ? <Wifi size={16} /> : <WifiOff size={16} />}
+            <span>
+              {sipStatus === 'REGISTERED' ? 'SIP Connecte — WebRTC actif' :
+               sipStatus === 'CONNECTING' ? 'Connexion SIP en cours...' :
+               sipStatus === 'ERROR' ? `Erreur: ${sipError || 'Connexion echouee'}` :
+               'SIP Deconnecte — Mode API fallback'}
+            </span>
+          </div>
+          {sipStatus !== 'REGISTERED' ? (
+            <button onClick={connectSip} className="px-3 py-1 bg-white rounded-lg border hover:bg-gray-50 transition-colors">
+              Connecter SIP
+            </button>
+          ) : (
+            <button onClick={disconnectSip} className="px-3 py-1 bg-white rounded-lg border hover:bg-gray-50 transition-colors">
+              Deconnecter
+            </button>
+          )}
+        </div>
+
+        {/* Incoming Call Alert */}
+        {incomingCall && (
+          <div className="mb-4 p-4 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-between animate-pulse">
+            <div className="flex items-center gap-3">
+              <PhoneIncoming size={24} className="text-blue-600" />
+              <div>
+                <p className="font-semibold text-blue-800">Appel entrant</p>
+                <p className="text-sm text-blue-600">{incomingCall.remoteNumber}</p>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <button onClick={handleAnswer} className="px-4 py-2 bg-green-500 text-white rounded-xl hover:bg-green-600 transition-colors flex items-center gap-2">
+                <Phone size={16} /> Repondre
+              </button>
+              <button onClick={() => { sipService.hangup(); setIncomingCall(null); }} className="px-4 py-2 bg-red-500 text-white rounded-xl hover:bg-red-600 transition-colors flex items-center gap-2">
+                <PhoneOff size={16} /> Rejeter
+              </button>
+            </div>
+          </div>
+        )}
+
+        {sipError && !incomingCall && (
+          <div className="mb-4 p-3 rounded-xl bg-red-50 text-red-700 border border-red-200 text-sm">
+            {sipError}
+          </div>
+        )}
+
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left: Softphone */}
           <div className="lg:col-span-4">
@@ -72,7 +294,11 @@ export default function AgentSoftphone() {
                 </div>
                 <select
                   value={agentStatus}
-                  onChange={(e) => setAgentStatus(e.target.value as AgentState)}
+                  onChange={(e) => {
+                    const status = e.target.value as AgentState;
+                    setAgentStatus(status);
+                    socket?.emit('agent:set_status', { status });
+                  }}
                   className="glass-input w-auto py-1 px-3 text-sm"
                 >
                   <option value="AVAILABLE">Disponible</option>
@@ -92,10 +318,13 @@ export default function AgentSoftphone() {
                   placeholder="+33 ..."
                   className="text-2xl font-mono text-center bg-transparent border-none outline-none w-full text-gray-800 placeholder-gray-300"
                 />
-                {agentStatus === 'ON_CALL' && (
+                {isOnCall && (
                   <div className="flex items-center justify-center gap-2 mt-2 text-blue-600">
                     <Clock size={14} />
                     <span className="font-mono text-lg">{formatTime(callDuration)}</span>
+                    {currentCall?.state === 'ON_HOLD' && (
+                      <span className="text-xs bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded-full">EN ATTENTE</span>
+                    )}
                   </div>
                 )}
               </div>
@@ -105,7 +334,7 @@ export default function AgentSoftphone() {
                 {dialPad.map((key) => (
                   <button
                     key={key}
-                    onClick={() => setDialNumber((p) => p + key)}
+                    onClick={() => handleDtmf(key)}
                     className="py-3 text-lg font-semibold text-gray-700 rounded-xl hover:bg-white/40 transition-colors active:scale-95"
                   >
                     {key}
@@ -114,11 +343,11 @@ export default function AgentSoftphone() {
               </div>
 
               {/* Call Controls */}
-              {agentStatus === 'ON_CALL' ? (
+              {isOnCall ? (
                 <div className="space-y-3">
                   <div className="grid grid-cols-4 gap-2">
                     <button
-                      onClick={() => setIsMuted(!isMuted)}
+                      onClick={handleToggleMute}
                       className={`p-3 rounded-xl transition-colors ${isMuted ? 'bg-red-100 text-red-600' : 'bg-white/40 text-gray-600 hover:bg-white/60'}`}
                     >
                       {isMuted ? <MicOff size={18} className="mx-auto" /> : <Mic size={18} className="mx-auto" />}
@@ -130,7 +359,7 @@ export default function AgentSoftphone() {
                       {isSpeakerOff ? <VolumeX size={18} className="mx-auto" /> : <Volume2 size={18} className="mx-auto" />}
                     </button>
                     <button
-                      onClick={() => setIsOnHold(!isOnHold)}
+                      onClick={handleToggleHold}
                       className={`p-3 rounded-xl transition-colors ${isOnHold ? 'bg-yellow-100 text-yellow-600' : 'bg-white/40 text-gray-600 hover:bg-white/60'}`}
                     >
                       {isOnHold ? <Play size={18} className="mx-auto" /> : <Pause size={18} className="mx-auto" />}
@@ -189,17 +418,25 @@ export default function AgentSoftphone() {
               <div className="flex items-center gap-2 mb-3">
                 <MessageSquare size={16} className="text-primary-500" />
                 <h3 className="font-semibold text-gray-800">Transcription Live</h3>
-                <div className="ml-auto flex items-center gap-1.5">
-                  <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse" />
-                  <span className="text-xs text-red-500 font-medium">EN DIRECT</span>
-                </div>
+                {isOnCall && (
+                  <div className="ml-auto flex items-center gap-1.5">
+                    <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse" />
+                    <span className="text-xs text-red-500 font-medium">EN DIRECT</span>
+                  </div>
+                )}
               </div>
               <div className="space-y-2 max-h-64 overflow-y-auto">
-                {transcription.map((line, i) => (
-                  <div key={i} className={`p-2 rounded-lg text-sm ${line.startsWith('Client') ? 'bg-blue-50/50 text-blue-800' : 'bg-primary-50/50 text-primary-800'}`}>
-                    {line}
-                  </div>
-                ))}
+                {transcription.length > 0 ? (
+                  transcription.map((line, i) => (
+                    <div key={i} className={`p-2 rounded-lg text-sm ${line.startsWith('Client') ? 'bg-blue-50/50 text-blue-800' : 'bg-primary-50/50 text-primary-800'}`}>
+                      {line}
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-sm text-gray-400 text-center py-4">
+                    {isOnCall ? 'En attente de la transcription...' : 'La transcription apparaitra ici pendant l\'appel'}
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -224,11 +461,15 @@ export default function AgentSoftphone() {
             <div className="glass-card p-5">
               <h3 className="font-semibold text-gray-800 mb-3">Suggestions IA</h3>
               <div className="space-y-2">
-                {suggestions.map((s, i) => (
-                  <div key={i} className="p-3 rounded-xl bg-gradient-to-r from-primary-50 to-primary-100/50 border border-primary-200/50 text-sm text-gray-700 cursor-pointer hover:shadow-sm transition-all">
-                    {s}
-                  </div>
-                ))}
+                {suggestions.length > 0 ? (
+                  suggestions.map((s, i) => (
+                    <div key={i} className="p-3 rounded-xl bg-gradient-to-r from-primary-50 to-primary-100/50 border border-primary-200/50 text-sm text-gray-700 cursor-pointer hover:shadow-sm transition-all">
+                      {s}
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-sm text-gray-400 text-center py-2">Les suggestions IA apparaitront pendant l'appel</p>
+                )}
               </div>
             </div>
 

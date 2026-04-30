@@ -5,8 +5,19 @@ import { AppError } from '../shared/middleware/error.middleware';
 import { AuthPayload } from '../shared/types';
 import { LoginInput, RegisterTenantInput } from './auth.schemas';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'dev-jwt-secret';
-const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'dev-refresh-secret';
+function requireEnv(name: string, fallback?: string): string {
+  const value = process.env[name] || fallback;
+  if (!value) {
+    throw new Error(`Missing required environment variable: ${name}`);
+  }
+  if (process.env.NODE_ENV === 'production' && !process.env[name]) {
+    throw new Error(`${name} must be explicitly set in production (no fallback allowed)`);
+  }
+  return value;
+}
+
+const JWT_SECRET = requireEnv('JWT_SECRET', process.env.NODE_ENV === 'test' ? 'test-jwt-secret' : 'dev-jwt-secret');
+const JWT_REFRESH_SECRET = requireEnv('JWT_REFRESH_SECRET', process.env.NODE_ENV === 'test' ? 'test-refresh-secret' : 'dev-refresh-secret');
 const JWT_EXPIRATION = process.env.JWT_EXPIRATION || '15m';
 const JWT_REFRESH_EXPIRATION = process.env.JWT_REFRESH_EXPIRATION || '7d';
 

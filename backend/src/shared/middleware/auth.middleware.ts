@@ -3,7 +3,15 @@ import jwt from 'jsonwebtoken';
 import { AuthenticatedRequest, AuthPayload } from '../types';
 import { UserRole } from '@prisma/client';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'dev-jwt-secret';
+function getJwtSecret(): string {
+  const secret = process.env.JWT_SECRET;
+  if (!secret && process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET must be set in production');
+  }
+  return secret || (process.env.NODE_ENV === 'test' ? 'test-jwt-secret' : 'dev-jwt-secret');
+}
+
+const JWT_SECRET = getJwtSecret();
 
 export function authenticate(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
   const authHeader = req.headers.authorization;
