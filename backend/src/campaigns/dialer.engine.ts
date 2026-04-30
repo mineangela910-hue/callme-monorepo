@@ -361,6 +361,19 @@ export function recordCallOutcome(campaignId: string, outcome: 'answered' | 'aba
 }
 
 /**
+ * Verify that a campaign belongs to the given tenant.
+ */
+export async function verifyCampaignOwnership(campaignId: string, tenantId: string): Promise<void> {
+  const campaign = await prisma.campaign.findFirst({
+    where: { id: campaignId, tenantId },
+    select: { id: true },
+  });
+  if (!campaign) {
+    throw new Error('Campaign not found');
+  }
+}
+
+/**
  * Get dialer stats for a campaign.
  */
 export function getDialerStats(campaignId: string): DialerStats {

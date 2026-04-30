@@ -174,6 +174,7 @@ export class CampaignsController {
 
   async pauseDialer(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
+      await dialerEngine.verifyCampaignOwnership(String(req.params.id), req.user!.tenantId);
       const state = dialerEngine.pauseDialer(String(req.params.id));
       res.json({ success: true, data: state });
     } catch (err) {
@@ -183,6 +184,7 @@ export class CampaignsController {
 
   async stopDialer(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
+      await dialerEngine.verifyCampaignOwnership(String(req.params.id), req.user!.tenantId);
       const state = dialerEngine.stopDialer(String(req.params.id));
       res.json({ success: true, data: state });
     } catch (err) {
@@ -192,6 +194,7 @@ export class CampaignsController {
 
   async getDialerStats(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
+      await dialerEngine.verifyCampaignOwnership(String(req.params.id), req.user!.tenantId);
       const stats = dialerEngine.getDialerStats(String(req.params.id));
       const status = dialerEngine.getDialerStatus(String(req.params.id));
       res.json({ success: true, data: { ...stats, dialerStatus: status.status } });

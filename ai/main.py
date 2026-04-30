@@ -7,6 +7,7 @@ import os
 import json
 import hashlib
 import httpx
+from datetime import datetime
 
 app = FastAPI(
     title="CallMe AI Service",
@@ -610,7 +611,7 @@ async def voice_biometrics(request: VoiceBiometricsRequest):
         speaker_id = request.speaker_id or f"spk_{hashlib.md5(request.audio_url.encode()).hexdigest()[:8]}"
         _voice_profiles[speaker_id] = {
             "fingerprint": fingerprint,
-            "enrolled_at": str(os.popen("date -Iseconds").read().strip()),
+            "enrolled_at": datetime.now().isoformat(),
         }
         return VoiceBiometricsResponse(
             match=True,
@@ -670,9 +671,11 @@ class TTSResponse(BaseModel):
     format: str
 
 
-@app.post("/api/v1/tts", response_model=TTSResponse)
+@app.post("/api/v1/tts")
 async def text_to_speech(request: TTSRequest):
     """Convert text to speech using OpenAI TTS API with fallback."""
+    from fastapi.responses import Response as FastAPIResponse
+
     if OPENAI_API_KEY:
         try:
             async with httpx.AsyncClient() as client:
@@ -691,19 +694,18 @@ async def text_to_speech(request: TTSRequest):
                     timeout=30.0,
                 )
                 response.raise_for_status()
-                audio_hash = hashlib.md5(request.text.encode()).hexdigest()[:10]
-                estimated_duration = len(request.text.split()) * 0.4 / request.speed
-                return TTSResponse(
-                    audio_url=f"/audio/tts/{audio_hash}.mp3",
-                    duration=round(estimated_duration, 1),
-                    format="mp3",
+                return FastAPIResponse(
+                    content=response.content,
+                    media_type="audio/mpeg",
+                    headers={"Content-Disposition": "inline; filename=tts.mp3"},
                 )
         except Exception:
             pass
 
+    # Fallback: return metadata only (no audio generated without API key)
     estimated_duration = len(request.text.split()) * 0.4 / request.speed
     return TTSResponse(
-        audio_url=f"/audio/tts/{hash(request.text) % 10000}.mp3",
+        audio_url=f"/audio/tts/placeholder-{hash(request.text) % 10000}.mp3",
         duration=round(estimated_duration, 1),
         format="mp3",
     )

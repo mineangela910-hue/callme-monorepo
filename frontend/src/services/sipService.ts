@@ -291,7 +291,7 @@ export class SipService {
     if (!this.config) return;
     const registerMsg = this.buildRegister();
     this.sendSipMessage(registerMsg);
-    this.setStatus('REGISTERED');
+    // Status stays CONNECTING until server confirms with 200 OK
 
     // Re-register periodically
     this.registrationTimer = setInterval(() => {
@@ -306,7 +306,13 @@ export class SipService {
     if (data.includes('200 OK')) {
       if (this.currentCall?.state === 'RINGING') {
         this.handleCallAnswered(data);
+      } else if (this.status === 'CONNECTING') {
+        // Registration confirmed by server
+        this.setStatus('REGISTERED');
       }
+    } else if (data.includes('401 Unauthorized') || data.includes('403 Forbidden') || data.includes('407 Proxy Authentication Required')) {
+      this.setStatus('ERROR');
+      this.emit('error', { message: 'SIP authentication failed' });
     } else if (data.includes('INVITE')) {
       this.handleIncomingCall(data);
     } else if (data.includes('BYE')) {
