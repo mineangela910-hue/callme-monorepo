@@ -3,6 +3,7 @@ import { prisma } from '../shared/prisma';
 import { AuthenticatedRequest } from '../shared/types';
 import { AppError } from '../shared/middleware/error.middleware';
 import { CreateCampaignInput, UpdateCampaignInput } from './campaigns.schemas';
+import * as dialerEngine from './dialer.engine';
 
 export class CampaignsController {
   async list(req: AuthenticatedRequest, res: Response, next: NextFunction) {
@@ -148,6 +149,55 @@ export class CampaignsController {
       });
       if (result.count === 0) throw new AppError(404, 'Campaign not found');
       res.json({ success: true, message: 'Campaign status updated' });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async startDialer(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      const state = await dialerEngine.startDialer(String(req.params.id), req.user!.tenantId);
+      res.json({ success: true, data: state });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async runDialerCycle(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      const result = await dialerEngine.runDialerCycle(String(req.params.id), req.user!.tenantId);
+      res.json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async pauseDialer(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      await dialerEngine.verifyCampaignOwnership(String(req.params.id), req.user!.tenantId);
+      const state = dialerEngine.pauseDialer(String(req.params.id));
+      res.json({ success: true, data: state });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async stopDialer(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      await dialerEngine.verifyCampaignOwnership(String(req.params.id), req.user!.tenantId);
+      const state = dialerEngine.stopDialer(String(req.params.id));
+      res.json({ success: true, data: state });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async getDialerStats(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      await dialerEngine.verifyCampaignOwnership(String(req.params.id), req.user!.tenantId);
+      const stats = dialerEngine.getDialerStats(String(req.params.id));
+      const status = dialerEngine.getDialerStatus(String(req.params.id));
+      res.json({ success: true, data: { ...stats, dialerStatus: status.status } });
     } catch (err) {
       next(err);
     }

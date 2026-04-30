@@ -1,11 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard, Users, Phone, Megaphone, BarChart3,
   Settings, LogOut, Headphones, Monitor, UserCog, PhoneCall,
-  GitBranch, Contact2,
+  GitBranch, Contact2, ChevronLeft, ChevronRight, Sun, Moon,
 } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
+import { useTheme } from '../../contexts/ThemeContext';
 
 const agentLinks = [
   { to: '/agent', icon: Headphones, label: 'Softphone' },
@@ -34,7 +36,9 @@ const adminLinks = [
 
 export default function Sidebar() {
   const { user, logout } = useAuthStore();
+  const { mode, toggleMode } = useTheme();
   const navigate = useNavigate();
+  const [collapsed, setCollapsed] = useState(false);
 
   const handleLogout = () => {
     logout();
@@ -56,46 +60,144 @@ export default function Sidebar() {
   };
 
   return (
-    <aside className="glass-sidebar w-64 min-h-screen flex flex-col">
+    <motion.aside
+      className="glass-sidebar min-h-screen flex flex-col relative"
+      animate={{ width: collapsed ? 72 : 256 }}
+      transition={{ duration: 0.3, ease: 'easeInOut' }}
+    >
       {/* Logo */}
-      <div className="p-6 border-b border-white/20">
-        <h1 className="text-2xl font-extrabold gradient-text tracking-tight">CallMe</h1>
-        <p className="text-[10px] text-gray-400 mt-1 tracking-widest uppercase">by Ainsi Consulting</p>
+      <div className="p-4 border-b" style={{ borderColor: 'var(--border-color)' }}>
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary-500 to-primary-600 flex items-center justify-center shadow-lg shadow-primary-500/20 flex-shrink-0">
+            <Phone size={20} className="text-white" />
+          </div>
+          <AnimatePresence>
+            {!collapsed && (
+              <motion.div
+                initial={{ opacity: 0, width: 0 }}
+                animate={{ opacity: 1, width: 'auto' }}
+                exit={{ opacity: 0, width: 0 }}
+                transition={{ duration: 0.2 }}
+                className="overflow-hidden"
+              >
+                <h1 className="text-lg font-extrabold gradient-text whitespace-nowrap">CallMe</h1>
+                <p className="text-[9px] whitespace-nowrap uppercase tracking-widest" style={{ color: 'var(--text-muted)' }}>
+                  Cloud Call Center
+                </p>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
       </div>
 
+      {/* Collapse Toggle */}
+      <button
+        onClick={() => setCollapsed(!collapsed)}
+        className="absolute -right-3 top-16 w-6 h-6 rounded-full bg-gradient-to-br from-primary-500 to-primary-600 text-white flex items-center justify-center shadow-md z-10 hover:scale-110 transition-transform"
+      >
+        {collapsed ? <ChevronRight size={12} /> : <ChevronLeft size={12} />}
+      </button>
+
       {/* Navigation */}
-      <nav className="flex-1 p-4 space-y-1">
-        {getLinks().map((link) => (
+      <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto">
+        {getLinks().map((link, i) => (
           <NavLink
             key={link.to}
             to={link.to}
             end={link.to === '/agent' || link.to === '/supervisor' || link.to === '/admin'}
             className={({ isActive }) =>
-              `sidebar-link ${isActive ? 'sidebar-link-active' : ''}`
+              `sidebar-link ${isActive ? 'sidebar-link-active' : ''} ${collapsed ? 'justify-center px-2' : ''}`
             }
+            title={collapsed ? link.label : undefined}
           >
-            <link.icon size={18} />
-            <span>{link.label}</span>
+            <motion.div
+              whileHover={{ scale: 1.1 }}
+              whileTap={{ scale: 0.95 }}
+            >
+              <link.icon size={18} />
+            </motion.div>
+            <AnimatePresence>
+              {!collapsed && (
+                <motion.span
+                  initial={{ opacity: 0, width: 0 }}
+                  animate={{ opacity: 1, width: 'auto' }}
+                  exit={{ opacity: 0, width: 0 }}
+                  transition={{ duration: 0.2, delay: i * 0.02 }}
+                  className="whitespace-nowrap overflow-hidden"
+                >
+                  {link.label}
+                </motion.span>
+              )}
+            </AnimatePresence>
           </NavLink>
         ))}
       </nav>
 
-      {/* User Info & Logout */}
-      <div className="p-4 border-t border-white/20">
-        <div className="glass-card p-3 mb-3">
-          <p className="text-sm font-semibold text-gray-800 truncate">
-            {user?.firstName} {user?.lastName}
-          </p>
-          <p className="text-xs text-gray-500 truncate">{user?.email}</p>
-          <span className="glass-badge bg-primary-100 text-primary-700 mt-1 inline-block">
-            {user?.role}
-          </span>
-        </div>
-        <button onClick={handleLogout} className="sidebar-link w-full text-red-500 hover:text-red-600 hover:bg-red-50/50">
+      {/* Bottom Section */}
+      <div className="p-3 border-t space-y-2" style={{ borderColor: 'var(--border-color)' }}>
+        {/* Theme Toggle */}
+        <button
+          onClick={toggleMode}
+          className={`sidebar-link w-full ${collapsed ? 'justify-center px-2' : ''}`}
+          title={mode === 'light' ? 'Mode sombre' : 'Mode clair'}
+        >
+          {mode === 'light' ? <Moon size={18} /> : <Sun size={18} />}
+          <AnimatePresence>
+            {!collapsed && (
+              <motion.span
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="whitespace-nowrap"
+              >
+                {mode === 'light' ? 'Mode Sombre' : 'Mode Clair'}
+              </motion.span>
+            )}
+          </AnimatePresence>
+        </button>
+
+        {/* User Info */}
+        <AnimatePresence>
+          {!collapsed && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="glass-card p-3 overflow-hidden"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-primary-400 to-primary-600 flex items-center justify-center text-white text-xs font-bold shadow-md flex-shrink-0">
+                  {user?.firstName?.[0]}{user?.lastName?.[0]}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                    {user?.firstName} {user?.lastName}
+                  </p>
+                  <span className="glass-badge bg-primary-100 text-primary-700 text-[10px]">
+                    {user?.role}
+                  </span>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Logout */}
+        <button
+          onClick={handleLogout}
+          className={`sidebar-link w-full text-red-500 hover:text-red-600 hover:bg-red-50/30 ${collapsed ? 'justify-center px-2' : ''}`}
+          title={collapsed ? 'Deconnexion' : undefined}
+        >
           <LogOut size={18} />
-          <span>Deconnexion</span>
+          <AnimatePresence>
+            {!collapsed && (
+              <motion.span initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="whitespace-nowrap">
+                Deconnexion
+              </motion.span>
+            )}
+          </AnimatePresence>
         </button>
       </div>
-    </aside>
+    </motion.aside>
   );
 }
