@@ -117,15 +117,20 @@ export default function SupervisorWallboard() {
                 ))}
               </div>
               <div className="flex flex-wrap gap-4 text-xs">
-                {Object.entries(statusConfig).map(([key, cfg]) => (
-                  <div key={key} className="flex items-center gap-1.5">
-                    <span className={`w-2 h-2 rounded-full ${cfg.bg}`} />
-                    <span style={{ color: 'var(--text-secondary)' }}>{cfg.label}</span>
-                    <span className="font-bold" style={{ color: 'var(--text-primary)' }}>
-                      {agentsByStatus[key.toLowerCase().replace('_', '') as keyof typeof agentsByStatus] || 0}
-                    </span>
-                  </div>
-                ))}
+                {Object.entries(statusConfig).map(([key, cfg]) => {
+                  const statusToKey: Record<string, keyof typeof agentsByStatus> = {
+                    AVAILABLE: 'available', ON_CALL: 'onCall', BREAK: 'pause', AFTER_CALL: 'afterCall', OFFLINE: 'offline',
+                  };
+                  return (
+                    <div key={key} className="flex items-center gap-1.5">
+                      <span className={`w-2 h-2 rounded-full ${cfg.bg}`} />
+                      <span style={{ color: 'var(--text-secondary)' }}>{cfg.label}</span>
+                      <span className="font-bold" style={{ color: 'var(--text-primary)' }}>
+                        {agentsByStatus[statusToKey[key]] || 0}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </StaggerItem>

@@ -89,7 +89,7 @@ async function sendESLCommand(cmd: FreeSwitchCommand): Promise<string> {
 
       if (authenticated) {
         response += text;
-        if (text.includes('\n\n')) {
+        if (response.includes('\n\n')) {
           clearTimeout(timeout);
           socket.destroy();
           const bodyMatch = response.match(/\n\n([\s\S]*)/);

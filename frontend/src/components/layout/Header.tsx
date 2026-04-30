@@ -14,7 +14,7 @@ export default function Header({ title, subtitle, actions }: HeaderProps) {
   const { user } = useAuthStore();
   const connected = useSocketStore(s => s.connected);
   const notifications = useSocketStore(s => s.notifications);
-  const unreadCount = notifications?.length || 0;
+  const unreadCount = notifications?.filter(n => !n.read).length || 0;
 
   return (
     <header className="glass-header px-6 py-3.5">
