@@ -48,6 +48,7 @@ export class SipService {
   private listeners: Map<SipEventType, Set<SipEventListener>> = new Map();
   private callTimer: ReturnType<typeof setInterval> | null = null;
   private registrationTimer: ReturnType<typeof setInterval> | null = null;
+  private pendingOfferSdp: string | null = null;
 
   on(event: SipEventType, listener: SipEventListener): void {
     if (!this.listeners.has(event)) {
@@ -346,6 +347,10 @@ export class SipService {
     const fromMatch = data.match(/From:\s*(?:"([^"]*)")?\s*<sip:([^@>]+)/);
     const callId = `call-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
+    // Extract SDP offer from the INVITE
+    const sdpMatch = data.match(/v=0[\s\S]*/);
+    this.pendingOfferSdp = sdpMatch ? sdpMatch[0] : null;
+
     this.currentCall = {
       id: callId,
       direction: 'inbound',
@@ -368,6 +373,15 @@ export class SipService {
 
     try {
       await this.createPeerConnection();
+
+      // Set remote description from the INVITE SDP offer
+      if (this.pendingOfferSdp) {
+        await this.peerConnection!.setRemoteDescription(
+          new RTCSessionDescription({ type: 'offer', sdp: this.pendingOfferSdp })
+        );
+        this.pendingOfferSdp = null;
+      }
+
       const answer = await this.peerConnection!.createAnswer();
       await this.peerConnection!.setLocalDescription(answer);
 

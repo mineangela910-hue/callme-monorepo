@@ -1,14 +1,36 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   Phone, PhoneOff, Mic, MicOff, Volume2, VolumeX,
   Pause, Play, ArrowRightLeft, Clock, User, MessageSquare,
-  PhoneIncoming, Wifi, WifiOff,
+  PhoneIncoming, Wifi, WifiOff, Settings, Hash,
+  FileText, Star, Calendar, Ban, Voicemail, ThumbsUp, ThumbsDown,
+  ChevronDown, CheckCircle, XCircle, AlertTriangle,
 } from 'lucide-react';
 import Header from '../../components/layout/Header';
 import { sipService, SipStatus, CallSession, CallState } from '../../services/sipService';
 import { useSocketStore } from '../../store/socketStore';
 
 type AgentState = 'AVAILABLE' | 'ON_CALL' | 'BREAK' | 'AFTER_CALL';
+
+interface QualificationStatus {
+  id: string;
+  label: string;
+  icon: typeof Phone;
+  color: string;
+  subQualifications?: string[];
+}
+
+const QUALIFICATION_STATUSES: QualificationStatus[] = [
+  { id: 'RDV', label: 'Rendez-vous', icon: Calendar, color: 'text-emerald-500', subQualifications: ['RDV Confirme', 'RDV a Confirmer', 'RDV Reporte'] },
+  { id: 'RAPPEL', label: 'A Rappeler', icon: Phone, color: 'text-blue-500', subQualifications: ['Rappel Demain', 'Rappel Semaine', 'Rappel Mois'] },
+  { id: 'INTERESSE', label: 'Interesse', icon: ThumbsUp, color: 'text-primary-500', subQualifications: ['Chaud', 'Tiede', 'Froid'] },
+  { id: 'REPONDEUR', label: 'Repondeur', icon: Voicemail, color: 'text-amber-500' },
+  { id: 'INJOIGNABLE', label: 'Injoignable', icon: XCircle, color: 'text-gray-500' },
+  { id: 'REFUSE', label: 'Refuse', icon: ThumbsDown, color: 'text-red-500', subQualifications: ['Pas Interesse', 'Trop Cher', 'Concurrence', 'Ne Pas Rappeler'] },
+  { id: 'BLOCTEL', label: 'Bloctel', icon: Ban, color: 'text-red-600' },
+  { id: 'FAUX_NUMERO', label: 'Faux Numero', icon: AlertTriangle, color: 'text-orange-500' },
+];
 
 const SIP_WS_SERVER = import.meta.env.VITE_SIP_WS_SERVER || 'wss://pbx.callme.cloud:7443';
 const SIP_DOMAIN = import.meta.env.VITE_SIP_DOMAIN || 'callme.cloud';
@@ -26,10 +48,15 @@ export default function AgentSoftphone() {
   const [transcription, setTranscription] = useState<string[]>([]);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [sipError, setSipError] = useState<string | null>(null);
+  const [notes, setNotes] = useState('');
+  const [showDialPad, setShowDialPad] = useState(false);
+  const [selectedQualification, setSelectedQualification] = useState<string | null>(null);
+  const [selectedSubQual, setSelectedSubQual] = useState<string | null>(null);
+  const [interestLevel, setInterestLevel] = useState<number>(3);
+  const [showQualification, setShowQualification] = useState(false);
   const remoteAudioRef = useRef<HTMLAudioElement>(null);
   const socket = useSocketStore(s => s.socket);
 
-  // SIP event handlers
   useEffect(() => {
     const handleStatusChange = (status: unknown) => {
       setSipStatus(status as SipStatus);
@@ -47,7 +74,6 @@ export default function AgentSoftphone() {
 
       if (c.state === 'IN_PROGRESS') {
         setAgentStatus('ON_CALL');
-        // Attach remote audio stream
         if (c.remoteStream && remoteAudioRef.current) {
           remoteAudioRef.current.srcObject = c.remoteStream;
           remoteAudioRef.current.play().catch(() => {});
@@ -66,6 +92,7 @@ export default function AgentSoftphone() {
       setIsOnHold(false);
       setIsMuted(false);
       setCallDuration(0);
+      setShowQualification(true);
     };
 
     const handleError = (data: unknown) => {
@@ -89,7 +116,6 @@ export default function AgentSoftphone() {
     };
   }, []);
 
-  // Socket.IO real-time events for transcription and AI suggestions
   useEffect(() => {
     if (!socket) return;
 
@@ -114,8 +140,8 @@ export default function AgentSoftphone() {
     await sipService.connect({
       wsServer: SIP_WS_SERVER,
       sipDomain: SIP_DOMAIN,
-      extension: '1001', // Would come from user profile
-      password: '',       // Would come from SIP credentials
+      extension: '1001',
+      password: '',
       displayName: 'Agent CallMe',
     });
   }, []);
@@ -128,10 +154,8 @@ export default function AgentSoftphone() {
     if (!dialNumber) return;
 
     if (sipStatus === 'REGISTERED') {
-      // Real SIP call via WebRTC
       await sipService.dial(dialNumber);
     } else {
-      // Fallback: notify backend via API to originate via FreeSWITCH
       try {
         const token = localStorage.getItem('token');
         const response = await fetch(
@@ -165,6 +189,7 @@ export default function AgentSoftphone() {
       sipService.hangup();
     } else {
       setAgentStatus('AFTER_CALL');
+      setShowQualification(true);
       socket?.emit('call:ended', { callId: `call-${Date.now()}`, duration: callDuration });
     }
     setDialNumber('');
@@ -201,19 +226,23 @@ export default function AgentSoftphone() {
     }
   }, [currentCall, sipStatus]);
 
-  const statusColors = {
-    AVAILABLE: 'bg-green-500',
-    ON_CALL: 'bg-blue-500',
-    BREAK: 'bg-yellow-500',
-    AFTER_CALL: 'bg-purple-500',
-  };
-
-  const statusLabels = {
-    AVAILABLE: 'Disponible',
-    ON_CALL: 'En Appel',
-    BREAK: 'En Pause',
-    AFTER_CALL: 'Post-Appel',
-  };
+  const handleQualificationSubmit = useCallback(() => {
+    if (!selectedQualification) return;
+    socket?.emit('call:qualified', {
+      qualification: selectedQualification,
+      subQualification: selectedSubQual,
+      interestLevel,
+      notes,
+    });
+    setShowQualification(false);
+    setSelectedQualification(null);
+    setSelectedSubQual(null);
+    setInterestLevel(3);
+    setNotes('');
+    setAgentStatus('AVAILABLE');
+    setTranscription([]);
+    setSuggestions([]);
+  }, [selectedQualification, selectedSubQual, interestLevel, notes, socket]);
 
   const formatTime = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
@@ -221,268 +250,514 @@ export default function AgentSoftphone() {
 
   const isOnCall = agentStatus === 'ON_CALL' || (currentCall && ['IN_PROGRESS', 'ON_HOLD', 'RINGING', 'DIALING'].includes(currentCall.state));
 
+  const statusColors: Record<AgentState, string> = {
+    AVAILABLE: 'bg-emerald-500',
+    ON_CALL: 'bg-blue-500',
+    BREAK: 'bg-amber-500',
+    AFTER_CALL: 'bg-purple-500',
+  };
+
+  const statusLabels: Record<AgentState, string> = {
+    AVAILABLE: 'Disponible',
+    ON_CALL: 'En Appel',
+    BREAK: 'En Pause',
+    AFTER_CALL: 'Post-Appel',
+  };
+
+  const selectedQualObj = QUALIFICATION_STATUSES.find(q => q.id === selectedQualification);
+
   return (
     <>
-      <Header title="Softphone" subtitle="Interface Agent" />
-      {/* Hidden audio element for remote stream */}
+      <Header
+        title="Espace Agent"
+        subtitle={statusLabels[agentStatus]}
+        actions={
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', color: 'var(--text-primary)' }}>
+              <span className={`w-2 h-2 rounded-full ${statusColors[agentStatus]}`} />
+              {statusLabels[agentStatus]}
+            </div>
+            {sipStatus !== 'REGISTERED' ? (
+              <button onClick={connectSip} className="glass-button text-xs py-1.5 px-3 flex items-center gap-1">
+                <Wifi size={12} /> Connecter SIP
+              </button>
+            ) : (
+              <button onClick={disconnectSip} className="glass-button-secondary text-xs py-1.5 px-3 flex items-center gap-1">
+                <WifiOff size={12} /> SIP Actif
+              </button>
+            )}
+          </div>
+        }
+      />
       <audio ref={remoteAudioRef} autoPlay playsInline />
 
-      <div className="flex-1 overflow-auto p-6">
-        {/* SIP Connection Status Bar */}
-        <div className={`mb-4 p-3 rounded-xl flex items-center justify-between text-sm ${
-          sipStatus === 'REGISTERED' ? 'bg-green-50 text-green-700 border border-green-200' :
-          sipStatus === 'CONNECTING' ? 'bg-yellow-50 text-yellow-700 border border-yellow-200' :
-          sipStatus === 'ERROR' ? 'bg-red-50 text-red-700 border border-red-200' :
-          'bg-gray-50 text-gray-600 border border-gray-200'
-        }`}>
-          <div className="flex items-center gap-2">
-            {sipStatus === 'REGISTERED' ? <Wifi size={16} /> : <WifiOff size={16} />}
-            <span>
-              {sipStatus === 'REGISTERED' ? 'SIP Connecte — WebRTC actif' :
-               sipStatus === 'CONNECTING' ? 'Connexion SIP en cours...' :
-               sipStatus === 'ERROR' ? `Erreur: ${sipError || 'Connexion echouee'}` :
-               'SIP Deconnecte — Mode API fallback'}
-            </span>
-          </div>
-          {sipStatus !== 'REGISTERED' ? (
-            <button onClick={connectSip} className="px-3 py-1 bg-white rounded-lg border hover:bg-gray-50 transition-colors">
-              Connecter SIP
-            </button>
-          ) : (
-            <button onClick={disconnectSip} className="px-3 py-1 bg-white rounded-lg border hover:bg-gray-50 transition-colors">
-              Deconnecter
-            </button>
+      <div className="flex-1 overflow-auto p-4">
+        {/* SIP Status Banner */}
+        <AnimatePresence>
+          {sipError && (
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className="mb-3 p-2.5 rounded-xl bg-red-50 text-red-700 text-xs border border-red-200 flex items-center gap-2"
+            >
+              <AlertTriangle size={14} /> {sipError}
+            </motion.div>
           )}
-        </div>
+        </AnimatePresence>
 
-        {/* Incoming Call Alert */}
-        {incomingCall && (
-          <div className="mb-4 p-4 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-between animate-pulse">
-            <div className="flex items-center gap-3">
-              <PhoneIncoming size={24} className="text-blue-600" />
-              <div>
-                <p className="font-semibold text-blue-800">Appel entrant</p>
-                <p className="text-sm text-blue-600">{incomingCall.remoteNumber}</p>
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <button onClick={handleAnswer} className="px-4 py-2 bg-green-500 text-white rounded-xl hover:bg-green-600 transition-colors flex items-center gap-2">
-                <Phone size={16} /> Repondre
-              </button>
-              <button onClick={() => { sipService.hangup(); setIncomingCall(null); }} className="px-4 py-2 bg-red-500 text-white rounded-xl hover:bg-red-600 transition-colors flex items-center gap-2">
-                <PhoneOff size={16} /> Rejeter
-              </button>
-            </div>
-          </div>
-        )}
-
-        {sipError && !incomingCall && (
-          <div className="mb-4 p-3 rounded-xl bg-red-50 text-red-700 border border-red-200 text-sm">
-            {sipError}
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Left: Softphone */}
-          <div className="lg:col-span-4">
-            {/* Status */}
-            <div className="glass-card p-4 mb-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className={`w-3 h-3 rounded-full ${statusColors[agentStatus]} animate-pulse`} />
-                  <span className="font-semibold text-gray-800">{statusLabels[agentStatus]}</span>
-                </div>
-                <select
-                  value={agentStatus}
-                  onChange={(e) => {
-                    const status = e.target.value as AgentState;
-                    setAgentStatus(status);
-                    socket?.emit('agent:set_status', { status });
-                  }}
-                  className="glass-input w-auto py-1 px-3 text-sm"
+        {/* Incoming Call Overlay */}
+        <AnimatePresence>
+          {incomingCall && (
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="fixed inset-0 z-50 flex items-center justify-center"
+              style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}
+            >
+              <div className="glass-card-solid p-8 text-center max-w-sm">
+                <motion.div
+                  className="w-20 h-20 mx-auto rounded-full bg-blue-500/20 flex items-center justify-center mb-4"
+                  animate={{ scale: [1, 1.1, 1] }}
+                  transition={{ duration: 1.5, repeat: Infinity }}
                 >
-                  <option value="AVAILABLE">Disponible</option>
-                  <option value="BREAK">Pause</option>
-                </select>
+                  <PhoneIncoming size={36} className="text-blue-500" />
+                </motion.div>
+                <p className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>Appel entrant</p>
+                <p className="text-xl font-mono mt-1" style={{ color: 'var(--text-primary)' }}>{incomingCall.remoteNumber}</p>
+                <div className="flex gap-3 mt-6 justify-center">
+                  <motion.button
+                    whileTap={{ scale: 0.95 }}
+                    onClick={handleAnswer}
+                    className="px-6 py-3 bg-emerald-500 text-white rounded-2xl font-semibold flex items-center gap-2 shadow-lg shadow-emerald-500/30"
+                  >
+                    <Phone size={18} /> Repondre
+                  </motion.button>
+                  <motion.button
+                    whileTap={{ scale: 0.95 }}
+                    onClick={() => { sipService.hangup(); setIncomingCall(null); }}
+                    className="px-6 py-3 bg-red-500 text-white rounded-2xl font-semibold flex items-center gap-2 shadow-lg shadow-red-500/30"
+                  >
+                    <PhoneOff size={18} /> Refuser
+                  </motion.button>
+                </div>
               </div>
-            </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-            {/* Dialer */}
-            <div className="glass-card p-6">
-              {/* Display */}
-              <div className="text-center mb-4">
-                <input
-                  type="text"
-                  value={dialNumber}
-                  onChange={(e) => setDialNumber(e.target.value)}
-                  placeholder="+33 ..."
-                  className="text-2xl font-mono text-center bg-transparent border-none outline-none w-full text-gray-800 placeholder-gray-300"
-                />
-                {isOnCall && (
-                  <div className="flex items-center justify-center gap-2 mt-2 text-blue-600">
-                    <Clock size={14} />
-                    <span className="font-mono text-lg">{formatTime(callDuration)}</span>
-                    {currentCall?.state === 'ON_HOLD' && (
-                      <span className="text-xs bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded-full">EN ATTENTE</span>
-                    )}
+        {/* Qualification Modal */}
+        <AnimatePresence>
+          {showQualification && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-50 flex items-center justify-center p-4"
+              style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}
+            >
+              <motion.div
+                initial={{ scale: 0.9, y: 20 }}
+                animate={{ scale: 1, y: 0 }}
+                exit={{ scale: 0.9, y: 20 }}
+                className="glass-card-solid p-6 w-full max-w-lg max-h-[80vh] overflow-y-auto"
+              >
+                <h3 className="text-lg font-bold mb-1" style={{ color: 'var(--text-primary)' }}>Qualification de l'appel</h3>
+                <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>Selectionnez un statut obligatoire</p>
+
+                {/* Status Grid */}
+                <div className="grid grid-cols-2 gap-2 mb-4">
+                  {QUALIFICATION_STATUSES.map(q => (
+                    <motion.button
+                      key={q.id}
+                      whileTap={{ scale: 0.97 }}
+                      onClick={() => { setSelectedQualification(q.id); setSelectedSubQual(null); }}
+                      className={`p-3 rounded-xl text-left flex items-center gap-2.5 transition-all border text-sm ${
+                        selectedQualification === q.id
+                          ? 'border-primary-500 shadow-md'
+                          : ''
+                      }`}
+                      style={{
+                        background: selectedQualification === q.id ? 'var(--bg-card-solid)' : 'var(--bg-card)',
+                        borderColor: selectedQualification === q.id ? 'var(--color-primary)' : 'var(--border-color)',
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      <q.icon size={16} className={q.color} />
+                      <span className="font-medium">{q.label}</span>
+                    </motion.button>
+                  ))}
+                </div>
+
+                {/* Sub-qualifications */}
+                <AnimatePresence>
+                  {selectedQualObj?.subQualifications && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      className="mb-4 overflow-hidden"
+                    >
+                      <p className="text-xs font-medium mb-2" style={{ color: 'var(--text-secondary)' }}>Sous-qualification</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {selectedQualObj.subQualifications.map(sub => (
+                          <button
+                            key={sub}
+                            onClick={() => setSelectedSubQual(sub)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all border ${
+                              selectedSubQual === sub ? 'border-primary-500' : ''
+                            }`}
+                            style={{
+                              background: selectedSubQual === sub ? 'var(--bg-card-solid)' : 'var(--bg-card)',
+                              borderColor: selectedSubQual === sub ? 'var(--color-primary)' : 'var(--border-color)',
+                              color: 'var(--text-primary)',
+                            }}
+                          >
+                            {sub}
+                          </button>
+                        ))}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                {/* Interest Level */}
+                {selectedQualification === 'INTERESSE' && (
+                  <div className="mb-4">
+                    <p className="text-xs font-medium mb-2" style={{ color: 'var(--text-secondary)' }}>Niveau d'interet</p>
+                    <div className="flex gap-1">
+                      {[1, 2, 3, 4, 5].map(level => (
+                        <button
+                          key={level}
+                          onClick={() => setInterestLevel(level)}
+                          className="p-1"
+                        >
+                          <Star size={20} className={level <= interestLevel ? 'text-primary-500 fill-primary-500' : ''} style={level > interestLevel ? { color: 'var(--text-muted)' } : undefined} />
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
-              </div>
 
-              {/* Dial Pad */}
-              <div className="grid grid-cols-3 gap-2 mb-4">
-                {dialPad.map((key) => (
+                {/* Notes */}
+                <div className="mb-4">
+                  <p className="text-xs font-medium mb-2" style={{ color: 'var(--text-secondary)' }}>Notes</p>
+                  <textarea
+                    value={notes}
+                    onChange={e => setNotes(e.target.value)}
+                    rows={3}
+                    className="glass-input text-xs"
+                    placeholder="Ajouter une note..."
+                  />
+                </div>
+
+                <div className="flex gap-2">
                   <button
-                    key={key}
-                    onClick={() => handleDtmf(key)}
-                    className="py-3 text-lg font-semibold text-gray-700 rounded-xl hover:bg-white/40 transition-colors active:scale-95"
+                    onClick={handleQualificationSubmit}
+                    disabled={!selectedQualification}
+                    className="glass-button flex-1 flex items-center justify-center gap-2 text-sm disabled:opacity-50"
                   >
-                    {key}
+                    <CheckCircle size={16} /> Valider
                   </button>
-                ))}
-              </div>
-
-              {/* Call Controls */}
-              {isOnCall ? (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-4 gap-2">
-                    <button
-                      onClick={handleToggleMute}
-                      className={`p-3 rounded-xl transition-colors ${isMuted ? 'bg-red-100 text-red-600' : 'bg-white/40 text-gray-600 hover:bg-white/60'}`}
-                    >
-                      {isMuted ? <MicOff size={18} className="mx-auto" /> : <Mic size={18} className="mx-auto" />}
-                    </button>
-                    <button
-                      onClick={() => setIsSpeakerOff(!isSpeakerOff)}
-                      className={`p-3 rounded-xl transition-colors ${isSpeakerOff ? 'bg-red-100 text-red-600' : 'bg-white/40 text-gray-600 hover:bg-white/60'}`}
-                    >
-                      {isSpeakerOff ? <VolumeX size={18} className="mx-auto" /> : <Volume2 size={18} className="mx-auto" />}
-                    </button>
-                    <button
-                      onClick={handleToggleHold}
-                      className={`p-3 rounded-xl transition-colors ${isOnHold ? 'bg-yellow-100 text-yellow-600' : 'bg-white/40 text-gray-600 hover:bg-white/60'}`}
-                    >
-                      {isOnHold ? <Play size={18} className="mx-auto" /> : <Pause size={18} className="mx-auto" />}
-                    </button>
-                    <button className="p-3 rounded-xl bg-white/40 text-gray-600 hover:bg-white/60 transition-colors">
-                      <ArrowRightLeft size={18} className="mx-auto" />
-                    </button>
-                  </div>
-                  <button onClick={handleHangup} className="w-full py-3 bg-red-500 hover:bg-red-600 text-white rounded-xl font-semibold flex items-center justify-center gap-2 transition-colors">
-                    <PhoneOff size={18} /> Raccrocher
+                  <button
+                    onClick={() => { setShowQualification(false); setAgentStatus('AVAILABLE'); }}
+                    className="glass-button-secondary px-4 text-sm"
+                  >
+                    Passer
                   </button>
                 </div>
-              ) : (
-                <button onClick={handleDial} disabled={!dialNumber} className="glass-button w-full flex items-center justify-center gap-2 disabled:opacity-50">
-                  <Phone size={18} /> Appeler
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Main Workspace Layout */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 h-[calc(100vh-120px)]">
+          {/* Left — Softphone */}
+          <div className="lg:col-span-3">
+            <motion.div
+              initial={{ opacity: 0, x: -16 }}
+              animate={{ opacity: 1, x: 0 }}
+              className="glass-card p-4 h-full flex flex-col"
+            >
+              {/* Softphone UI */}
+              <div className="flex-1 flex flex-col items-center justify-center">
+                {/* Call State Visual */}
+                {isOnCall ? (
+                  <motion.div
+                    initial={{ scale: 0.9 }}
+                    animate={{ scale: 1 }}
+                    className="text-center mb-4"
+                  >
+                    <motion.div
+                      className="w-20 h-20 mx-auto rounded-full flex items-center justify-center mb-3 relative"
+                      style={{ background: isOnHold ? 'rgba(245, 158, 11, 0.15)' : 'rgba(59, 130, 246, 0.15)' }}
+                      animate={isOnHold ? {} : { scale: [1, 1.05, 1] }}
+                      transition={{ duration: 2, repeat: Infinity }}
+                    >
+                      {isOnHold ? (
+                        <Pause size={32} className="text-amber-500" />
+                      ) : (
+                        <Phone size={32} className="text-blue-500" />
+                      )}
+                    </motion.div>
+                    <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                      {currentCall?.state === 'DIALING' ? 'Composition...' :
+                       currentCall?.state === 'RINGING' ? 'Sonnerie...' :
+                       isOnHold ? 'En attente' : 'En cours'}
+                    </p>
+                    <p className="text-lg font-mono font-bold mt-1" style={{ color: 'var(--text-primary)' }}>
+                      {currentCall?.remoteNumber || dialNumber}
+                    </p>
+                    <p className="text-2xl font-mono font-bold gradient-text mt-1">{formatTime(callDuration)}</p>
+                  </motion.div>
+                ) : (
+                  <div className="text-center mb-4 w-full">
+                    <input
+                      type="text"
+                      value={dialNumber}
+                      onChange={e => setDialNumber(e.target.value)}
+                      placeholder="+33 1 23 45 67 89"
+                      className="glass-input text-center text-lg font-mono py-3 mb-2"
+                      onKeyDown={e => e.key === 'Enter' && handleDial()}
+                    />
+                  </div>
+                )}
+
+                {/* Dial Pad */}
+                <AnimatePresence>
+                  {(showDialPad || !isOnCall) && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      className="grid grid-cols-3 gap-1.5 mb-3 w-full max-w-[200px] overflow-hidden"
+                    >
+                      {dialPad.map(digit => (
+                        <motion.button
+                          key={digit}
+                          whileTap={{ scale: 0.9 }}
+                          onClick={() => handleDtmf(digit)}
+                          className="p-2.5 rounded-xl text-center font-semibold text-sm transition-colors"
+                          style={{ background: 'var(--bg-card)', color: 'var(--text-primary)', border: '1px solid var(--border-color)' }}
+                        >
+                          {digit}
+                        </motion.button>
+                      ))}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                {/* Call Controls */}
+                <div className="flex items-center justify-center gap-2 mt-2">
+                  {isOnCall ? (
+                    <>
+                      <motion.button
+                        whileTap={{ scale: 0.9 }}
+                        onClick={handleToggleMute}
+                        className={`p-3 rounded-full transition-all ${isMuted ? 'bg-red-500/20 text-red-500' : ''}`}
+                        style={!isMuted ? { background: 'var(--bg-card)', color: 'var(--text-secondary)', border: '1px solid var(--border-color)' } : undefined}
+                        title={isMuted ? 'Unmute' : 'Mute'}
+                      >
+                        {isMuted ? <MicOff size={18} /> : <Mic size={18} />}
+                      </motion.button>
+                      <motion.button
+                        whileTap={{ scale: 0.9 }}
+                        onClick={handleToggleHold}
+                        className={`p-3 rounded-full transition-all ${isOnHold ? 'bg-amber-500/20 text-amber-500' : ''}`}
+                        style={!isOnHold ? { background: 'var(--bg-card)', color: 'var(--text-secondary)', border: '1px solid var(--border-color)' } : undefined}
+                        title={isOnHold ? 'Reprendre' : 'Attente'}
+                      >
+                        {isOnHold ? <Play size={18} /> : <Pause size={18} />}
+                      </motion.button>
+                      <motion.button
+                        whileTap={{ scale: 0.9 }}
+                        onClick={() => setShowDialPad(!showDialPad)}
+                        className="p-3 rounded-full transition-all"
+                        style={{ background: 'var(--bg-card)', color: 'var(--text-secondary)', border: '1px solid var(--border-color)' }}
+                        title="Clavier"
+                      >
+                        <Hash size={18} />
+                      </motion.button>
+                      <motion.button
+                        whileTap={{ scale: 0.9 }}
+                        className="p-3 rounded-full transition-all"
+                        style={{ background: 'var(--bg-card)', color: 'var(--text-secondary)', border: '1px solid var(--border-color)' }}
+                        title="Transferer"
+                      >
+                        <ArrowRightLeft size={18} />
+                      </motion.button>
+                      <motion.button
+                        whileTap={{ scale: 0.9 }}
+                        onClick={handleHangup}
+                        className="p-3 rounded-full bg-red-500 text-white shadow-lg shadow-red-500/30"
+                        title="Raccrocher"
+                      >
+                        <PhoneOff size={18} />
+                      </motion.button>
+                    </>
+                  ) : (
+                    <motion.button
+                      whileTap={{ scale: 0.95 }}
+                      onClick={handleDial}
+                      disabled={!dialNumber}
+                      className="glass-button w-full max-w-[200px] flex items-center justify-center gap-2 py-3 disabled:opacity-50"
+                    >
+                      <Phone size={18} /> Appeler
+                    </motion.button>
+                  )}
+                </div>
+
+                {/* Audio Settings */}
+                <button
+                  onClick={() => setIsSpeakerOff(!isSpeakerOff)}
+                  className="mt-3 flex items-center gap-1.5 text-xs mx-auto"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  <Settings size={12} />
+                  {isSpeakerOff ? <VolumeX size={12} /> : <Volume2 size={12} />}
+                  Audio
                 </button>
-              )}
-            </div>
+              </div>
+            </motion.div>
           </div>
 
-          {/* Center: Lead Info + Transcription */}
-          <div className="lg:col-span-5 space-y-4">
-            {/* Current Lead */}
-            <div className="glass-card p-5">
+          {/* Center — Client Info & Script (Workspace Isole) */}
+          <div className="lg:col-span-5 flex flex-col gap-4">
+            {/* Client Info Card */}
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.1 }}
+              className="glass-card p-4"
+            >
               <div className="flex items-center gap-3 mb-3">
-                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary-400 to-primary-600 flex items-center justify-center text-white font-bold">
-                  <User size={18} />
+                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary-400 to-primary-600 flex items-center justify-center text-white font-bold shadow-md">
+                  <User size={20} />
                 </div>
                 <div>
-                  <p className="font-semibold text-gray-800">Jean Martin</p>
-                  <p className="text-sm text-gray-500">Tech Corp — Lead Score: 85</p>
+                  <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+                    {currentCall?.remoteNumber || dialNumber || 'Aucun appel'}
+                  </p>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Lead #12345 — Prospection Q2</p>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3 text-sm">
-                <div className="p-2 rounded-lg bg-white/30">
-                  <p className="text-gray-500">Telephone</p>
-                  <p className="font-medium text-gray-800">+33 6 12 34 56 78</p>
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="p-2 rounded-lg" style={{ background: 'var(--bg-card)' }}>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Appels</p>
+                  <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>3</p>
                 </div>
-                <div className="p-2 rounded-lg bg-white/30">
-                  <p className="text-gray-500">Email</p>
-                  <p className="font-medium text-gray-800">jean@techcorp.fr</p>
+                <div className="p-2 rounded-lg" style={{ background: 'var(--bg-card)' }}>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Dernier</p>
+                  <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>il y a 2j</p>
                 </div>
-                <div className="p-2 rounded-lg bg-white/30">
-                  <p className="text-gray-500">Statut</p>
-                  <p className="font-medium text-blue-600">Contacte</p>
-                </div>
-                <div className="p-2 rounded-lg bg-white/30">
-                  <p className="text-gray-500">Appels precedents</p>
-                  <p className="font-medium text-gray-800">3</p>
+                <div className="p-2 rounded-lg" style={{ background: 'var(--bg-card)' }}>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Score</p>
+                  <p className="text-sm font-bold text-primary-500">72</p>
                 </div>
               </div>
-            </div>
+            </motion.div>
 
-            {/* Transcription Live */}
-            <div className="glass-card p-5">
+            {/* Script / Notes */}
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.2 }}
+              className="glass-card p-4 flex-1"
+            >
               <div className="flex items-center gap-2 mb-3">
-                <MessageSquare size={16} className="text-primary-500" />
-                <h3 className="font-semibold text-gray-800">Transcription Live</h3>
+                <FileText size={14} style={{ color: 'var(--color-primary)' }} />
+                <h3 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Script & Notes</h3>
+              </div>
+              <div className="p-3 rounded-lg mb-3 text-xs leading-relaxed" style={{ background: 'var(--bg-card)', color: 'var(--text-secondary)' }}>
+                <p className="font-medium mb-1" style={{ color: 'var(--text-primary)' }}>Script d'accueil :</p>
+                <p>"Bonjour [prenom], je suis [agent] de CallMe. Je vous contacte suite a votre demande. Avez-vous quelques minutes ?"</p>
+              </div>
+              <textarea
+                value={notes}
+                onChange={e => setNotes(e.target.value)}
+                rows={4}
+                className="glass-input text-xs"
+                placeholder="Notes de l'appel..."
+              />
+            </motion.div>
+          </div>
+
+          {/* Right — AI Assist & Live Transcription */}
+          <div className="lg:col-span-4 flex flex-col gap-4">
+            {/* AI Suggestions */}
+            <motion.div
+              initial={{ opacity: 0, x: 16 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: 0.15 }}
+              className="glass-card p-4"
+            >
+              <div className="flex items-center gap-2 mb-3">
+                <MessageSquare size={14} style={{ color: 'var(--color-primary)' }} />
+                <h3 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Agent Assist IA</h3>
+              </div>
+              {suggestions.length > 0 ? (
+                <div className="space-y-2">
+                  {suggestions.map((s, i) => (
+                    <motion.div
+                      key={i}
+                      initial={{ opacity: 0, x: 8 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      className="p-2.5 rounded-lg text-xs"
+                      style={{ background: 'var(--bg-card)', color: 'var(--text-primary)', border: '1px solid var(--border-color)' }}
+                    >
+                      {s}
+                    </motion.div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs italic" style={{ color: 'var(--text-muted)' }}>
+                  Les suggestions IA apparaitront ici pendant l'appel...
+                </p>
+              )}
+            </motion.div>
+
+            {/* Live Transcription */}
+            <motion.div
+              initial={{ opacity: 0, x: 16 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: 0.25 }}
+              className="glass-card p-4 flex-1"
+            >
+              <div className="flex items-center gap-2 mb-3">
+                <Mic size={14} style={{ color: 'var(--color-primary)' }} />
+                <h3 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Transcription Live</h3>
                 {isOnCall && (
-                  <div className="ml-auto flex items-center gap-1.5">
-                    <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse" />
-                    <span className="text-xs text-red-500 font-medium">EN DIRECT</span>
-                  </div>
+                  <motion.span
+                    className="ml-auto flex items-center gap-1 text-[10px] font-medium text-emerald-500"
+                    animate={{ opacity: [1, 0.5, 1] }}
+                    transition={{ duration: 1.5, repeat: Infinity }}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> En direct
+                  </motion.span>
                 )}
               </div>
-              <div className="space-y-2 max-h-64 overflow-y-auto">
+              <div className="space-y-2 max-h-[300px] overflow-y-auto">
                 {transcription.length > 0 ? (
-                  transcription.map((line, i) => (
-                    <div key={i} className={`p-2 rounded-lg text-sm ${line.startsWith('Client') ? 'bg-blue-50/50 text-blue-800' : 'bg-primary-50/50 text-primary-800'}`}>
-                      {line}
-                    </div>
+                  transcription.map((t, i) => (
+                    <motion.p
+                      key={i}
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="text-xs p-2 rounded-lg"
+                      style={{ background: 'var(--bg-card)', color: 'var(--text-primary)' }}
+                    >
+                      {t}
+                    </motion.p>
                   ))
                 ) : (
-                  <p className="text-sm text-gray-400 text-center py-4">
-                    {isOnCall ? 'En attente de la transcription...' : 'La transcription apparaitra ici pendant l\'appel'}
+                  <p className="text-xs italic" style={{ color: 'var(--text-muted)' }}>
+                    La transcription apparaitra ici en temps reel...
                   </p>
                 )}
               </div>
-            </div>
-          </div>
-
-          {/* Right: AI Assist */}
-          <div className="lg:col-span-3 space-y-4">
-            {/* Sentiment */}
-            <div className="glass-card p-5">
-              <h3 className="font-semibold text-gray-800 mb-3">Sentiment Client</h3>
-              <div className="text-center">
-                <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-gradient-to-br from-green-100 to-green-200 mb-2">
-                  <span className="text-2xl">😊</span>
-                </div>
-                <p className="text-sm font-medium text-green-600">Positif (78%)</p>
-                <div className="w-full h-2 bg-gray-200 rounded-full mt-2 overflow-hidden">
-                  <div className="h-full bg-gradient-to-r from-green-400 to-green-500 rounded-full" style={{ width: '78%' }} />
-                </div>
-              </div>
-            </div>
-
-            {/* AI Suggestions */}
-            <div className="glass-card p-5">
-              <h3 className="font-semibold text-gray-800 mb-3">Suggestions IA</h3>
-              <div className="space-y-2">
-                {suggestions.length > 0 ? (
-                  suggestions.map((s, i) => (
-                    <div key={i} className="p-3 rounded-xl bg-gradient-to-r from-primary-50 to-primary-100/50 border border-primary-200/50 text-sm text-gray-700 cursor-pointer hover:shadow-sm transition-all">
-                      {s}
-                    </div>
-                  ))
-                ) : (
-                  <p className="text-sm text-gray-400 text-center py-2">Les suggestions IA apparaitront pendant l'appel</p>
-                )}
-              </div>
-            </div>
-
-            {/* Call Script */}
-            <div className="glass-card p-5">
-              <h3 className="font-semibold text-gray-800 mb-3">Script d'Appel</h3>
-              <div className="space-y-2 text-sm text-gray-600">
-                <div className="p-2 rounded-lg bg-green-50/50 border-l-2 border-green-400">1. Accueil et identification</div>
-                <div className="p-2 rounded-lg bg-primary-50/50 border-l-2 border-primary-400 font-medium">2. Presentation de l'offre</div>
-                <div className="p-2 rounded-lg bg-white/30">3. Gestion des objections</div>
-                <div className="p-2 rounded-lg bg-white/30">4. Cloture et next steps</div>
-              </div>
-            </div>
+            </motion.div>
           </div>
         </div>
       </div>

@@ -170,7 +170,7 @@ async def health():
 @app.post("/api/v1/knowledge/add", response_model=KnowledgeEntry)
 async def add_knowledge(request: KnowledgeAddRequest):
     """Add a new entry to the knowledge base."""
-    entry_id = f"kb_{hashlib.md5(request.title.encode()).hexdigest()[:8]}"
+    entry_id = f"kb_{hashlib.md5(f'{request.title}:{len(_knowledge_store)}:{id(request)}'.encode()).hexdigest()[:8]}"
     entry = KnowledgeEntry(
         id=entry_id,
         title=request.title,
