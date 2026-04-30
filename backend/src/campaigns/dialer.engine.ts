@@ -347,7 +347,7 @@ export function recordCallOutcome(campaignId: string, outcome: 'answered' | 'aba
   }
 
   // Cooldown if abandon rate exceeds limit
-  if (state.stats.abandonRate > state.config.maxAbandonRate * 1.5) {
+  if (state.stats.abandonRate > state.config.maxAbandonRate * 1.5 && state.status === 'RUNNING') {
     state.status = 'COOLDOWN';
     logger.warn({ campaignId, abandonRate: state.stats.abandonRate }, 'Dialer entering cooldown due to high abandon rate');
 

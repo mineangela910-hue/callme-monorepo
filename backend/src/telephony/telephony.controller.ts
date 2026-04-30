@@ -1,4 +1,5 @@
 import { Response } from 'express';
+import path from 'path';
 import { AuthenticatedRequest } from '../shared/types';
 import { logger } from '../utils/logger';
 import net from 'net';
@@ -42,6 +43,20 @@ function validateExtension(value: string): string {
     throw new Error(`Invalid extension format: ${v}`);
   }
   return v;
+}
+
+const RECORDINGS_BASE_DIR = process.env.RECORDINGS_DIR || '/var/lib/freeswitch/recordings';
+
+function validateRecordingPath(value: string): string {
+  const cleaned = sanitizeESLInput(String(value).trim());
+  if (cleaned.includes('..')) {
+    throw new Error('Path traversal not allowed in recording path');
+  }
+  const resolved = path.resolve(RECORDINGS_BASE_DIR, cleaned);
+  if (!resolved.startsWith(RECORDINGS_BASE_DIR)) {
+    throw new Error('Recording path must be within the recordings directory');
+  }
+  return resolved;
 }
 
 async function sendESLCommand(cmd: FreeSwitchCommand): Promise<string> {
@@ -224,7 +239,7 @@ export const telephonyController = {
     try {
       const channelUuid = validateUuid(req.body.channelUuid);
       const action = String(req.body.action || 'start');
-      const filePath = sanitizeESLInput(req.body.filePath || '');
+      const filePath = validateRecordingPath(req.body.filePath || '');
       const args = action === 'stop'
         ? `${channelUuid} stop ${filePath}`
         : `${channelUuid} start ${filePath}`;
